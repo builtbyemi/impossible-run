@@ -253,6 +253,9 @@ async function loadCompetition() {
             el('dt', {}, 'Prize paid'), el('dd', {}, c.prizePaidAt ? when(c.prizePaidAt) : 'not yet'),
           )
         : el('p', { class: 'hint' }, 'No winner yet.'),
+      w && c.liveTop?.[0] && c.liveTop[0].playerId !== w.id
+        ? el('p', { class: 'error' }, `⚠ The recorded winner (${w.name}) is no longer #1 in the official standings (now ${c.liveTop[0].name}), probably after a review. Undo the confirmation and confirm again.`)
+        : '',
       note,
       el('div', { class: 'actions' },
         c.winnerRunId ? el('button', { class: 'btn small', onclick: () => openRun(c.winnerRunId) }, 'Inspect winning run') : '',

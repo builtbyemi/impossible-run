@@ -38,16 +38,26 @@ export class AudioManager {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try {
-      this.ctx = new AC();
+      // 'playback' asks the browser for larger audio buffers: slightly more latency (irrelevant for
+      // music/effects) but far fewer buffer underruns — the main cause of crackling on low-end
+      // laptops and Android phones while the GPU/main thread is busy.
+      this.ctx = new AC({ latencyHint: 'playback' });
     } catch {
-      return;
+      try {
+        this.ctx = new AC();
+      } catch {
+        return;
+      }
     }
     const ctx = this.ctx;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.9;
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -10;
-    limiter.ratio.value = 6;
+    limiter.threshold.value = -8;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 4;
+    limiter.attack.value = 0.006;
+    limiter.release.value = 0.25;
     this.master.connect(limiter).connect(ctx.destination);
 
     this.sfxBus = ctx.createGain();
@@ -223,6 +233,10 @@ export class AudioManager {
     node.connect(this.sfxBus);
     o.start(t);
     o.stop(t + dur + 0.05);
+    o.onended = () => {
+      o.disconnect();
+      g.disconnect();
+    };
   }
 
   _noise(dur, vol, { type = 'bandpass', f0 = 1200, f1 = f0, q = 0.8, delay = 0 } = {}) {
@@ -241,6 +255,11 @@ export class AudioManager {
     src.connect(f).connect(g).connect(this.sfxBus);
     src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.05);
+    src.onended = () => {
+      src.disconnect();
+      f.disconnect();
+      g.disconnect();
+    };
   }
 
   sfx(name) {
@@ -298,6 +317,12 @@ export class AudioManager {
 
   update(dt, { rain, gust, nightFactor, speed, running }) {
     if (!this.ready) return;
+    // Ambience parameters change slowly: update them 10x per second instead of every frame.
+    // (Scheduling a new automation event on five AudioParams every frame was wasteful and could
+    // cause zipper noise.)
+    this._ambT = (this._ambT || 0) + dt;
+    if (this._ambT < 0.1) return;
+    this._ambT = 0;
     const t = this.ctx.currentTime;
     this.rainGain.gain.setTargetAtTime(rain * 0.5, t, 0.3);
     this.windGain.gain.setTargetAtTime(gust * 0.45, t, 0.3);

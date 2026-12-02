@@ -60,11 +60,9 @@ export class World {
   }
 
   reset() {
+    // Only the track position resets between runs. Time of day and weather keep cycling so the
+    // environment never 'restarts' at daylight/sunny (and is never stuck at night).
     this.distance = 0;
-    this.timeOfDay.reset();
-    this.timeOfDay.snap();
-    this.weather.reset();
-    this.sky.invalidate();
   }
 
   /** Mix time-of-day lighting with weather intensities into one renderable state. */

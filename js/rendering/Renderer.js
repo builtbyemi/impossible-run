@@ -6,7 +6,8 @@ export class Renderer {
     this.perf = perf;
     const q = perf.quality;
 
-    const gl = canvas.getContext('webgl2', { antialias: q.antialias, powerPreference: 'high-performance' });
+    // stencil buffer is required for the 3D pits (holes "cut" into the road)
+    const gl = canvas.getContext('webgl2', { antialias: q.antialias, powerPreference: 'high-performance', stencil: true });
     if (!gl) {
       throw new Error('WebGL2 is not available in this browser. Please use an up-to-date Chrome, Edge, Firefox or Safari.');
     }
@@ -16,7 +17,7 @@ export class Renderer {
       context: gl,
       antialias: q.antialias,
       powerPreference: 'high-performance',
-      stencil: false,
+      stencil: true,
     });
     const r = this.renderer;
     r.outputColorSpace = THREE.SRGBColorSpace;

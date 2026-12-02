@@ -42,7 +42,7 @@ All textures come from **ambientCG** (https://ambientcg.com), CC0 1.0. They were
 - **Track geometry**: lane markings, energy strips, barriers, gantry arches, street lamps and light pools.
 - **City**: instanced towers, building facade and window-emission textures (canvas-generated), neon crowns and the far skyline.
 - **Weather particles**: rain, splashes, dust, leaves and wind streaks (GPU shaders).
-- **Obstacles and coins**: cars, buses, barriers, debris, signs, beams, pits and coins are built in code from merged boxes (`js/world/ObstacleModels.js`).
+- **Obstacles and coins**: cars, buses, barriers, debris, signs, beams and coins are built in code from merged boxes (`js/world/ObstacleModels.js`). Pits are procedural 3D holes (stencil-cut opening, depth-shaded shaft, broken asphalt, debris and a canvas crack decal) in `js/world/PitModels.js`.
 - **Music**: an original procedural composition written for this project (`js/systems/MusicSystem.js`). It uses no samples and copies no existing track.
 - **Sound effects and ambience**: all synthesised with the Web Audio API. `assets/audio/` is intentionally empty.
 

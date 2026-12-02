@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { OBSTACLE_DEFS, pitTexture } from './ObstacleModels.js';
+import { OBSTACLE_DEFS } from './ObstacleModels.js';
+import { createPitKit, createPitMesh } from './PitModels.js';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -30,12 +31,6 @@ class Pool {
       this.meshes.push(m);
     };
     if (def.body) add(def.body(), materials.body, castShadow);
-    if (name === 'pit') {
-      const g = new THREE.PlaneGeometry(def.w, def.len);
-      g.rotateX(-Math.PI / 2);
-      g.translate(0, 0.02, 0);
-      add(g, materials.pit, false);
-    }
     if (def.lights) add(def.lights(), materials.lights, false);
   }
 
@@ -83,7 +78,6 @@ export class Obstacles {
     const materials = {
       body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }),
       lights: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-      pit: new THREE.MeshBasicMaterial({ map: pitTexture(), polygonOffset: true, polygonOffsetFactor: -2 }),
     };
     this.materials = materials;
     this.pools = {};
@@ -92,6 +86,19 @@ export class Obstacles {
     for (const [name, def] of Object.entries(OBSTACLE_DEFS)) {
       this.pools[name] = new Pool(name, def, cap[name], materials, this.group, quality.shadows);
     }
+
+    // 3D pits: individual meshes (each needs its own stencil reference), pooled
+    const pitDef = OBSTACLE_DEFS.pit;
+    this.pitKit = createPitKit(pitDef.w, pitDef.len);
+    this.pitMeshes = [];
+    this.pitFree = [];
+    for (let i = 0; i < cap.pit; i++) {
+      const m = createPitMesh(this.pitKit, i + 1);
+      this.group.add(m);
+      this.pitMeshes.push(m);
+      this.pitFree.push(i);
+    }
+    this.pitInstances = new Map();
 
     this.coinCap = 96;
     const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.08, 20);
@@ -130,6 +137,11 @@ export class Obstacles {
     }
     for (const { pool, index } of this.instances.values()) pool.release(index);
     this.instances.clear();
+    for (const i of this.pitInstances.values()) {
+      this.pitMeshes[i].visible = false;
+      this.pitFree.push(i);
+    }
+    this.pitInstances.clear();
     for (const { index } of this.coinInstances.values()) {
       this.coinMesh.setMatrixAt(index, ZERO);
       this.coinFree.push(index);
@@ -152,6 +164,14 @@ export class Obstacles {
     const flip = (o.type === 'car' || o.type === 'bus') && Math.random() < 0.25;
     pool.set(index, o.x, -o.dist, tint, flip);
     this.instances.set(o.id, { pool, index });
+    if (o.type === 'pit' && this.pitFree.length) {
+      const pi = this.pitFree.pop();
+      const m = this.pitMeshes[pi];
+      m.position.set(o.x, 0, -o.dist);
+      m.rotation.y = Math.random() < 0.5 ? 0 : Math.PI; // vary the broken edge
+      m.visible = true;
+      this.pitInstances.set(o.id, pi);
+    }
   }
 
   _remove(o) {
@@ -159,6 +179,12 @@ export class Obstacles {
     if (!inst) return;
     inst.pool.release(inst.index);
     this.instances.delete(o.id);
+    const pi = this.pitInstances.get(o.id);
+    if (pi !== undefined) {
+      this.pitMeshes[pi].visible = false;
+      this.pitFree.push(pi);
+      this.pitInstances.delete(o.id);
+    }
   }
 
   _coinSpawn(c) {

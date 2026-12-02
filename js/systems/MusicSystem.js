@@ -10,7 +10,11 @@
  */
 const BPM = 124;
 const STEP = 60 / BPM / 4; // sixteenth note
-const LOOKAHEAD = 0.14;
+// Notes are scheduled this far ahead on the audio clock. A generous window means a slow frame on
+// a weak device (main thread busy rendering) can't make notes start late — late starts were one
+// source of audible crackle.
+const LOOKAHEAD = 0.3;
+const SCHEDULER_MS = 50;
 
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -74,7 +78,7 @@ export class MusicSystem {
 
   start() {
     this.nextTime = this.ctx.currentTime + 0.1;
-    this._timer = setInterval(() => this._schedule(), 25);
+    this._timer = setInterval(() => this._schedule(), SCHEDULER_MS);
   }
 
   stop() {
@@ -146,6 +150,14 @@ export class MusicSystem {
   }
 
   // ---------------------------------------------------------------- instruments
+  /** Disconnect finished voices so the audio graph never accumulates dead nodes. */
+  _cleanup(src, ...nodes) {
+    src.onended = () => {
+      src.disconnect();
+      for (const n of nodes) n.disconnect();
+    };
+  }
+
   _env(g, t, peak, attack, dur) {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(peak, t + attack);
@@ -163,10 +175,11 @@ export class MusicSystem {
     o.connect(g).connect(this.out);
     o.start(t);
     o.stop(t + 0.4);
-    // duck the melodic bus
-    this.duck.gain.cancelScheduledValues(t);
-    this.duck.gain.setValueAtTime(0.45, t);
-    this.duck.gain.linearRampToValueAtTime(1, t + STEP * 2.5);
+    this._cleanup(o, g);
+    // duck the melodic bus. Smooth curves only: the previous instantaneous gain jump on every
+    // kick produced a click (heard as crackling) four times per bar.
+    this.duck.gain.setTargetAtTime(0.5, t, 0.006);
+    this.duck.gain.setTargetAtTime(1, t + 0.05, 0.07);
   }
 
   _snare(t, vol) {
@@ -182,6 +195,7 @@ export class MusicSystem {
     src.connect(f).connect(g).connect(this.out);
     src.start(t, Math.random() * 0.5);
     src.stop(t + 0.25);
+    this._cleanup(src, f, g);
     const o = ctx.createOscillator();
     o.type = 'triangle';
     o.frequency.setValueAtTime(220, t);
@@ -191,6 +205,7 @@ export class MusicSystem {
     o.connect(g2).connect(this.out);
     o.start(t);
     o.stop(t + 0.12);
+    this._cleanup(o, g2);
   }
 
   _hat(t, vol, dur) {
@@ -205,6 +220,7 @@ export class MusicSystem {
     src.connect(f).connect(g).connect(this.out);
     src.start(t, Math.random() * 0.8);
     src.stop(t + dur + 0.02);
+    this._cleanup(src, f, g);
   }
 
   _bass(freq, t, dur, vol) {
@@ -229,6 +245,8 @@ export class MusicSystem {
     sub.start(t);
     o.stop(t + dur + 0.02);
     sub.stop(t + dur + 0.02);
+    this._cleanup(o, f, g);
+    sub.onended = () => sub.disconnect();
   }
 
   _arp(freq, t, vol) {
@@ -246,6 +264,7 @@ export class MusicSystem {
     g.connect(this.delay);
     o.start(t);
     o.stop(t + STEP);
+    this._cleanup(o, f, g);
   }
 
   _lead(freq, t, dur) {
@@ -267,6 +286,10 @@ export class MusicSystem {
       o.connect(f);
       o.start(t);
       o.stop(t + dur + 0.1);
+      o.onended = () => {
+        o.disconnect();
+        g.disconnect();
+      };
     }
     g.connect(this.duck);
     g.connect(this.delay);
@@ -292,6 +315,10 @@ export class MusicSystem {
         o.connect(f);
         o.start(t);
         o.stop(t + dur + 0.2);
+        o.onended = () => {
+          o.disconnect();
+          g.disconnect();
+        };
       }
     }
   }

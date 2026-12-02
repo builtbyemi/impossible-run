@@ -1,13 +1,18 @@
 {
   "name": "impossible-run",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "IMPOSSIBLE RUN — a futuristic 3D endless runner (Stage 1 foundation)",
+  "description": "IMPOSSIBLE RUN - a 3D endless runner with server-verified weekly competitions",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node tests/sim.test.mjs && node tests/env.test.mjs",
+    "test:api": "node tests/api.test.mjs && node tests/competition.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "dependencies": {
     "pg": "^8.23.1",

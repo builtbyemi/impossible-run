@@ -172,7 +172,7 @@ export const OBSTACLE_DEFS = {
   },
 };
 
-/** Canvas texture for pits: a dark void with glowing depth lines (reads as a drop). */
+/** (Legacy flat pit texture — pits are now 3D holes, see PitModels.js. Kept for reference.) */
 export function pitTexture() {
   const c = document.createElement('canvas');
   c.width = 128;

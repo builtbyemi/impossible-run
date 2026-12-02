@@ -70,6 +70,30 @@ export const PRESETS = {
   },
 };
 
+// Sunrise phases (east = behind-left of the runner, so the morning light rakes across the track)
+PRESETS.morning = {
+  label: 'Morning',
+  sunElevation: 12, sunAzimuth: 300,
+  turbidity: 5, rayleigh: 2.2, mieCoefficient: 0.007, mieDirectionalG: 0.86,
+  keyElevation: 14, keyAzimuth: 300, keyColor: '#ffd7a8', keyIntensity: 2.3,
+  hemiSky: '#c6d4f0', hemiGround: '#5f5a4e', hemiIntensity: 0.65,
+  fogColor: '#e3d6c6', fogDensity: 0.0034,
+  overlayHorizon: '#f3c9a0', overlayZenith: '#7b97c9', overlayAlpha: 0.0,
+  stars: 0, exposure: 0.62, envIntensity: 0.5,
+  neon: 0.2, lamps: 0.12, windows: 0.25,
+};
+PRESETS.dawn = {
+  label: 'Dawn',
+  sunElevation: -3, sunAzimuth: 300,
+  turbidity: 6, rayleigh: 3, mieCoefficient: 0.006, mieDirectionalG: 0.85,
+  keyElevation: 18, keyAzimuth: 320, keyColor: '#b9a2d8', keyIntensity: 0.35,
+  hemiSky: '#7a78b4', hemiGround: '#26202e', hemiIntensity: 0.8,
+  fogColor: '#6b5f86', fogDensity: 0.004,
+  overlayHorizon: '#e39a8a', overlayZenith: '#25305e', overlayAlpha: 0.55,
+  stars: 0.15, exposure: 0.8, envIntensity: 0.55,
+  neon: 0.75, lamps: 0.7, windows: 0.65,
+};
+
 const COLOR_KEYS = ['keyColor', 'hemiSky', 'hemiGround', 'fogColor', 'overlayHorizon', 'overlayZenith'];
 const NUM_KEYS = [
   'sunElevation', 'sunAzimuth', 'turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG',
@@ -87,13 +111,18 @@ for (const [name, p] of Object.entries(PRESETS)) {
 const smooth = (x) => x * x * (3 - 2 * x);
 
 /**
- * Evaluates the configurable schedule at a given survival time and produces a blended state.
+ * Evaluates the repeating day/night cycle at the current game time and produces a blended state.
+ *
+ * Previous behaviour (fixed): the old schedule ended on 'night' and held it forever, and every new
+ * run reset the clock to 0 — so short runs were always daytime and long runs were stuck at night.
+ * Now the cycle wraps (morning -> … -> night -> dawn -> morning) and the clock is never reset.
  * A manual override (debug keys 1-4) eases toward a fixed preset instead of following the clock.
  */
 export class TimeOfDay {
-  constructor(schedule = TIME_OF_DAY.schedule) {
-    this.schedule = [...schedule].sort((a, b) => a.t - b.t);
-    this.clock = 0; // survival seconds that drive the schedule
+  constructor(cycle = TIME_OF_DAY.cycle) {
+    this.cycle = cycle;
+    this.cycleLength = cycle.reduce((s, p) => s + p.hold + p.blend, 0);
+    this.clock = 0; // game seconds that drive the cycle (never reset between runs)
     this.speed = TIME_OF_DAY.speed;
     this.override = null; // preset name or null
     this._overrideBlend = 0;
@@ -108,9 +137,8 @@ export class TimeOfDay {
     this._evaluate(this.clock, this.state);
   }
 
-  reset() {
-    this.clock = 0;
-  }
+  /** Kept for API compatibility: the cycle intentionally continues across runs. */
+  reset() {}
 
   setOverride(name, snap = false) {
     this.override = PRESETS[name] ? name : null;
@@ -120,7 +148,7 @@ export class TimeOfDay {
     }
   }
 
-  /** Advance the clock (only while playing) and blend the environment. */
+  /** Advance the clock (callers stop it while paused) and blend the environment. */
   update(dt, advanceClock) {
     if (advanceClock) this.clock += dt * this.speed;
 
@@ -141,26 +169,33 @@ export class TimeOfDay {
     return this.state;
   }
 
-  /** Snap immediately to the schedule (used on restart so the run begins in daylight). */
+  /** Snap immediately to the cycle (no easing). */
   snap() {
     if (this.override) this._copyPreset(this.state, PARSED[this.override]);
     else this._evaluate(this.clock, this.state);
   }
 
-  _evaluate(time, out) {
-    const s = this.schedule;
-    if (time <= s[0].t) return this._copyPreset(out, PARSED[s[0].preset]);
-    for (let i = 0; i < s.length - 1; i++) {
-      const a = s[i];
-      const b = s[i + 1];
-      if (time >= a.t && time < b.t) {
-        const t = smooth((time - a.t) / Math.max(1e-6, b.t - a.t));
-        this._lerpInto(out, PARSED[a.preset], PARSED[b.preset], t);
-        out.label = t < 0.5 ? PRESETS[a.preset].label : PRESETS[b.preset].label;
-        return out;
-      }
+  /** Phase at a given clock time: { preset, next, t } where t is the blend progress (0 while holding). */
+  phaseAt(time) {
+    const c = this.cycle;
+    let x = ((time % this.cycleLength) + this.cycleLength) % this.cycleLength;
+    for (let i = 0; i < c.length; i++) {
+      const p = c[i];
+      const next = c[(i + 1) % c.length];
+      if (x < p.hold) return { preset: p.preset, next: next.preset, t: 0 };
+      x -= p.hold;
+      if (x < p.blend) return { preset: p.preset, next: next.preset, t: smooth(x / p.blend) };
+      x -= p.blend;
     }
-    return this._copyPreset(out, PARSED[s[s.length - 1].preset]);
+    return { preset: c[0].preset, next: c[1].preset, t: 0 };
+  }
+
+  _evaluate(time, out) {
+    const ph = this.phaseAt(time);
+    if (ph.t === 0) return this._copyPreset(out, PARSED[ph.preset]);
+    this._lerpInto(out, PARSED[ph.preset], PARSED[ph.next], ph.t);
+    out.label = ph.t < 0.5 ? PRESETS[ph.preset].label : PRESETS[ph.next].label;
+    return out;
   }
 
   _copyPreset(out, p) {

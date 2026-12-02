@@ -13,6 +13,26 @@ npm run preview    # serve the production build
 
 The game must be served over HTTP. Opening `index.html` directly as a file will not load the models.
 
+**Competition, leaderboards and admin:** see [DEPLOYMENT.md](DEPLOYMENT.md) (Supabase + Vercel setup, environment variables, organiser checklist) and [SECURITY.md](SECURITY.md) (how scores are verified and what remains possible). Locally, `npm run dev` runs the game **and** the API with an embedded database; the admin dashboard is at `/admin.html` (`/admin` on Vercel).
+
+## Weekly competition
+
+- **First tournament:** IMPOSSIBLE RUN ₦5,000 CHALLENGE, **3 Dec 2026 00:00 WAT → 10 Dec 2026 12:00 WAT**. Free entry, unlimited attempts, first place only.
+- **Ranking:** the highest single **verified** run per player. Attempts are never added together. Ties go to whoever reached the score first (server time).
+- **Schedule:** controlled by the server (`competitions` table) using the database clock, so the player's device clock is never trusted. States: UPCOMING, ACTIVE, COMPLETED (24 h of "final results"), then ARCHIVED (stays in history forever).
+- **Closing:** at the deadline, submissions stop and the final top 10 is frozen automatically. No cron job and no manual step is needed.
+- **In game:**
+  - the competition card on the menu (prize, live countdown, your best, your rank)
+  - LEADERBOARDS → Weekly Top 10 / All-time Top 10 / My Records / History
+- **Identity:**
+  - Players register with a unique username plus WhatsApp or Telegram (private, admin-only).
+  - They get a one-time **recovery code** to restore the account on a new device.
+- **Admin (`/admin`):**
+  - overview, runs (search, sort, filter, suspicious only), run inspection with replay details
+  - players with contact details, competition standings, frozen results and winner details
+  - confirm winner, mark prize paid, schedule the next competition, reset a player's recovery code
+  - everything is audit-logged
+
 ## Controls
 
 | Action | Keyboard | Touch |
@@ -30,7 +50,7 @@ Jump and slide presses made just before landing are buffered and still fire. Swi
 
 | Key | Effect |
 |---|---|
-| 1 / 2 / 3 / 4 | Ease to Day / Afternoon / Sunset / Night (overrides the clock) |
+| 1 / 2 / 3 / 4 / 5 / 6 | Ease to Day / Afternoon / Sunset / Night / Morning / Dawn (overrides the cycle) |
 | 0 | Return to the automatic time-of-day schedule |
 | R / G / C | Force Rain / Wind / Clear |
 | X | Return to the automatic weather schedule |
@@ -47,8 +67,8 @@ Jump and slide presses made just before landing are buffered and still fire. Swi
 | `weather` | `?weather=rain` | Start in a weather state: `sunny`, `windy`, `rain` |
 | `quality` | `?quality=low` | Force a quality tier: `low`, `medium`, `high` |
 | `fps` | `?fps` | Show the performance readout |
-| `god` | `?god` | Testing only: collisions off |
-| `warp` | `?warp=3000` | Testing only: start runs 3000 m in (late-game speed and patterns) |
+| `god` | `?god` | Testing only: collisions off (runs are never ranked) |
+| `warp` | `?warp=3000` | Testing only: start runs 3000 m in (never ranked) |
 
 In the browser console, `__game.debugSnapshot()` returns the state, score, distance, difficulty, obstacle spawn counts per type, crash cause, current clip, last sound effect, music position, time of day, weather, FPS, draw calls and triangle count.
 
@@ -95,13 +115,20 @@ Crash animations can't be interrupted by the run cycle. The results screen appea
 - Near misses beside a car or bus: 10 × multiplier.
 - Best score and best distance are saved in LocalStorage.
 
-### Difficulty
+### Difficulty (by distance, not time)
 
-- Speed eases from 14 to 30 m/s.
-- The gap between rows shrinks from 1.85 s to 0.95 s.
-- Harder templates unlock.
+| Distance | Speed | What changes |
+|---|---|---|
+| 0–500 m | 14 → 16.5 m/s | single blockers, time to learn |
+| 500–2,000 m | → 21 m/s | denser rows, two-lane blocks, pits, full-width jumps/slides |
+| 2,000–5,000 m | → 26 m/s | mixed rows, two-row combos, shorter gaps |
+| 5,000–10,000 m | → 31 m/s | consecutive sequences (pit then beam, mixed rows back to back) |
+| 10,000 m+ | → 35 m/s at 20 km, then +0.25 m/s per km up to 40 | extreme combos, minimum gaps |
 
-All of it is tunable in `config.js` (`RUN`, `DIFFICULTY`, `SCORE`).
+- Every generated row keeps at least one escape lane. This is tested for 200 seeds over 30 km.
+- Collision is swept per 1/120 s tick, so nothing can be skipped at high speed.
+- All of it is tunable in `config.js` (`RUN.speedCurve`, `DIFFICULTY.curve`, `SCORE`).
+- Changing anything that affects gameplay requires bumping `SIM_VERSION` in `js/sim/determinism.js`.
 
 ### Audio
 
@@ -146,17 +173,13 @@ The runner stays at the world origin and the world moves toward the camera. Even
 
 ### Time of day
 
-Defined in `config.TIME_OF_DAY.schedule` and the `PRESETS` in `TimeOfDay.js`. It is driven by survival time and restarts in daylight on every run:
+A continuous repeating cycle, defined in `config.TIME_OF_DAY.cycle` with presets in `TimeOfDay.js`:
 
-| Time | State |
-|---|---|
-| 0–30 s | Day |
-| 30–60 s | Day → Afternoon |
-| 60–76 s | → Sunset |
-| 76–90 s | Hold Sunset |
-| 90–106 s | → Dusk |
-| 106–120 s | → Night |
-| After 120 s | Night |
+Morning → Day → Afternoon → Sunset → Dusk → **Night (the longest phase)** → Dawn → Morning …
+
+- The full cycle is about 5 minutes. Every phase blends smoothly into the next.
+- The clock keeps running across runs and only stops while paused. (It used to reset to day on every run and stop at night.)
+- Weather is independent of the cycle and also keeps cycling across runs.
 
 ### Weather
 

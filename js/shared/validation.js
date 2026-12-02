@@ -58,8 +58,7 @@ export function validateContact({ whatsapp = '', telegram = '', other = '' } = {
   return { ok: true, value: out };
 }
 
-/** Legacy score milestone (still flagged for manual review on the server). */
+/** Very high scores (>= targetScore) are always sent to manual review by the organiser. */
 export const CHALLENGE = {
   targetScore: 500000,
-  prize: '₦2,000',
 };

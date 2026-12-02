@@ -364,6 +364,8 @@ export class Game {
         case 'Digit2': tod.setOverride('afternoon'); break;
         case 'Digit3': tod.setOverride('sunset'); break;
         case 'Digit4': tod.setOverride('night'); break;
+        case 'Digit5': tod.setOverride('morning'); break;
+        case 'Digit6': tod.setOverride('dawn'); break;
         case 'Digit0': tod.setOverride(null); break;
         case 'KeyR': weather.force('rain'); break;
         case 'KeyG': weather.force('windy'); break;
@@ -666,7 +668,7 @@ export class Game {
     this._simTime = (this._simTime || 0) + simDt;
     this.player.update(simDt, this.speed, playing ? this.view : null);
 
-    const atmos = this.world.update(simDt, this.speed, playing, this._simTime, this.cameraCtl.camera, this.renderer.renderer, this.player.position, this.renderDistance);
+    const atmos = this.world.update(simDt, this.speed, !paused, this._simTime, this.cameraCtl.camera, this.renderer.renderer, this.player.position, this.renderDistance);
     this.obstacles.update(this.renderDistance, this._simTime);
 
     this.player.setNightFactor(atmos.lamps);

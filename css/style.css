@@ -459,6 +459,13 @@ body.touch .desktop-only { display: none; }
 .hist-meta { color: var(--ink-dim); font-size: 12px; }
 .lb-table td.st { font-size: 10px; letter-spacing: 0.1em; color: #a7f3d0; }
 
+#menu .menu-panel { max-height: calc(100vh - 32px); overflow-y: auto; touch-action: pan-y; scrollbar-width: none; }
+@media (max-height: 760px) {
+  .logo.big { font-size: 38px; }
+  .tagline { display: none; }
+  .menu-panel { gap: 9px; }
+  .btn.primary { padding: 13px 18px; }
+}
 @media (max-width: 640px) {
   .comp-row b { font-size: 16px; }
   .lb-tab { font-size: 9px; }

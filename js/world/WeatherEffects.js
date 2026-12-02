@@ -76,7 +76,7 @@ export class RainEffect {
         varying float vAlpha;
         varying float vV;
         void main() {
-          float a = vAlpha * (1.0 - vV) * 0.5;
+          float a = vAlpha * (1.0 - vV) * 0.4;
           gl_FragColor = vec4(uColor * uBrightness, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

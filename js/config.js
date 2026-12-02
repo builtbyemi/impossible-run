@@ -81,16 +81,22 @@ export const SCORE = {
  * After the last key the final preset is held (night).
  */
 export const TIME_OF_DAY = {
-  schedule: [
-    { t: 0, preset: 'day' },
-    { t: 30, preset: 'day' },
-    { t: 60, preset: 'afternoon' },
-    { t: 76, preset: 'sunset' },
-    { t: 90, preset: 'sunset' },
-    { t: 106, preset: 'dusk' },
-    { t: 120, preset: 'night' },
+  /**
+   * Continuous, repeating cycle (seconds of game time). Each phase holds for `hold` seconds, then
+   * blends into the next one over `blend` seconds; after dawn it wraps back to morning forever.
+   * Night is deliberately the longest phase. The clock keeps running across runs (it is NOT reset
+   * when a new run starts) and stops only while the game is paused.
+   */
+  cycle: [
+    { preset: 'morning', hold: 25, blend: 12 },
+    { preset: 'day', hold: 40, blend: 15 },
+    { preset: 'afternoon', hold: 30, blend: 14 },
+    { preset: 'sunset', hold: 22, blend: 10 },
+    { preset: 'dusk', hold: 8, blend: 10 },
+    { preset: 'night', hold: 75, blend: 12 },
+    { preset: 'dawn', hold: 14, blend: 12 },
   ],
-  /** Survival-time multiplier (debug key T toggles x8 for quick demos). */
+  /** Clock multiplier (debug key T toggles x8 for quick demos). */
   speed: 1,
 };
 
@@ -103,7 +109,7 @@ export const WEATHER = {
   initial: 'sunny',
   transitionDuration: 8, // seconds to blend between weather states
   wetnessDryTime: 25, // seconds for the track to dry after rain stops
-  rainIntensity: 1.0, // 0..1 multiplier applied to the rain state
+  rainIntensity: 0.8, // 0..1 multiplier applied to the rain state (kept below 1 so heavy rain stays readable)
   windIntensity: 1.0, // 0..1 multiplier applied to wind
   /** Demo sequence: durations in seconds of survival time. */
   sequence: [

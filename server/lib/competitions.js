@@ -30,7 +30,11 @@ export async function featuredCompetition() {
   const rows = await sql(
     `select ${COLS} from competitions c
       where now() < c.ends_at + interval '24 hours'
-      order by (now() >= c.starts_at and now() < c.ends_at) desc, c.starts_at asc
+      order by case when now() >= c.starts_at and now() < c.ends_at then 0   -- active
+                    when now() < c.starts_at then 1                          -- upcoming
+                    else 2 end,                                              -- just ended
+               case when now() < c.starts_at then c.starts_at end asc nulls last,
+               c.ends_at desc
       limit 1`,
   );
   const c = rows[0] || null;

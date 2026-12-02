@@ -22,6 +22,7 @@ export class Effects {
     const target = new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType,
       samples: quality.antialias ? 4 : 0,
+      stencilBuffer: true, // 3D pits use the stencil buffer
     });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
