@@ -340,6 +340,69 @@ body.touch .desktop-only { display: none; }
   50% { opacity: 0.45; }
 }
 
+/* ---------- Competition UI ---------- */
+#name-entry, #leaderboard { z-index: 11; }
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.btn-row .btn { padding: 12px 10px; font-size: 13px; }
+.player-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-dim); }
+.player-line b { color: var(--ink); font-weight: 800; }
+.player-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06); }
+.player-dot.online { background: #34d399; }
+.player-dot.offline { background: #f59e0b; }
+.link-btn {
+  font: inherit; font-size: 12px; color: var(--accent); background: none; border: none; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; padding: 2px 4px;
+}
+.challenge {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(255, 63, 164, 0.18), rgba(41, 240, 255, 0.12));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.challenge-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.challenge-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.24em; color: var(--accent-2); }
+.challenge-top b { font-size: 22px; font-weight: 900; font-style: italic; color: #ffd34a; }
+.challenge-text { font-size: 12px; line-height: 1.45; color: var(--ink-dim); }
+.challenge-text b { color: var(--ink); }
+.net-note { font-size: 11px; color: #fbbf24; line-height: 1.4; }
+
+.logo.mid { font-size: 30px; margin-bottom: 4px; }
+.screen-title.small-title { font-size: 22px; }
+.name-help { font-size: 12px; color: var(--ink-dim); line-height: 1.5; margin-top: -4px; }
+.text-input {
+  font: inherit; font-size: 18px; font-weight: 700; letter-spacing: 0.04em; text-align: center;
+  color: var(--ink); background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 12px; padding: 13px 14px; outline: none;
+  user-select: text; -webkit-user-select: text;
+}
+.text-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(41, 240, 255, 0.2); }
+.field-error { min-height: 16px; font-size: 12px; color: #ff8a9a; line-height: 1.35; }
+
+.menu-panel.wide { width: min(460px, 100%); }
+.lb-sub { font-size: 11px; color: var(--ink-dim); letter-spacing: 0.08em; margin-top: -6px; }
+.lb-table-wrap { max-height: min(52vh, 440px); overflow-y: auto; border-radius: 12px; background: rgba(0, 0, 0, 0.22); touch-action: pan-y; }
+.lb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lb-table th { position: sticky; top: 0; background: rgba(10, 14, 26, 0.96); font-size: 9px; letter-spacing: 0.2em; color: var(--ink-dim); text-align: left; padding: 9px 10px; font-weight: 700; }
+.lb-table td { padding: 9px 10px; border-top: 1px solid rgba(255, 255, 255, 0.06); text-align: left; }
+.lb-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.lb-table td.rank { font-weight: 900; font-style: italic; color: var(--ink-dim); width: 36px; }
+.lb-table tr.top1 td.rank { color: #ffd34a; }
+.lb-table tr.top2 td.rank { color: #d7dde8; }
+.lb-table tr.top3 td.rank { color: #e0a36b; }
+.lb-table tr.me td { background: rgba(41, 240, 255, 0.1); }
+.lb-table td.name { font-weight: 700; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-table td.score { font-weight: 900; }
+.lb-state { padding: 18px; font-size: 12px; color: var(--ink-dim); text-align: center; }
+.lb-state:empty { display: none; }
+
+.submit-status { font-size: 12px; line-height: 1.45; padding: 9px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); color: var(--ink-dim); }
+.submit-status:empty { display: none; }
+.submit-status[data-state='verified'] { background: rgba(52, 211, 153, 0.14); color: #a7f3d0; }
+.submit-status[data-state='flagged'] { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+.submit-status[data-state='rejected'] { background: rgba(244, 63, 94, 0.16); color: #fecdd3; }
+.submit-status[data-state='offline'] { background: rgba(148, 163, 184, 0.14); color: #e2e8f0; }
+.submit-status b { color: #fff; }
+
 @media (max-width: 640px) {
   #menu {
     justify-content: center;

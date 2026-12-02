@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#05070d" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2305070d'/%3E%3Cpath d='M9 24 15 8h4l-6 16zM17 24l6-16h3l-6 16z' fill='%2329f0ff'/%3E%3C/svg%3E" />
+    <title>IMPOSSIBLE RUN · Admin</title>
+    <link rel="stylesheet" href="./css/admin.css" />
+  </head>
+  <body>
+    <!-- Sign-in. This page contains no data or secrets; everything is fetched from the
+         protected /api/admin endpoints after the server accepts the password. -->
+    <main id="login" class="login hidden">
+      <form id="login-form" class="card login-card" autocomplete="off">
+        <div class="logo">IMPOSSIBLE<span>RUN</span></div>
+        <h1>Organiser dashboard</h1>
+        <input id="login-password" type="password" placeholder="Admin password" autocomplete="current-password" required />
+        <div id="login-error" class="error" role="alert"></div>
+        <button class="btn primary" type="submit">SIGN IN</button>
+      </form>
+    </main>
+
+    <div id="app" class="hidden">
+      <header class="topbar">
+        <div class="logo">IMPOSSIBLE<span>RUN</span> <small>ADMIN</small></div>
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="runs">Runs</button>
+          <button class="tab" data-tab="prize">Prize review</button>
+          <button class="tab" data-tab="players">Players</button>
+        </nav>
+        <button class="btn ghost small" id="logout">Sign out</button>
+      </header>
+
+      <section class="stats" id="stats"></section>
+
+      <section id="tab-runs" class="panel">
+        <div class="filters">
+          <input id="f-q" type="search" placeholder="Search player name" />
+          <select id="f-status">
+            <option value="">All statuses</option>
+            <option value="verified">Verified</option>
+            <option value="flagged">Flagged</option>
+            <option value="rejected">Rejected</option>
+            <option value="started">Started (not submitted)</option>
+            <option value="processing">Processing</option>
+          </select>
+          <select id="f-sort">
+            <option value="started">Newest first</option>
+            <option value="score">Highest score</option>
+            <option value="distance">Longest distance</option>
+            <option value="duration">Longest duration</option>
+          </select>
+          <label class="check"><input type="checkbox" id="f-suspicious" /> Suspicious only</label>
+          <button class="btn small" id="f-refresh">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Player</th><th>Status</th><th class="num">Score</th><th class="num">Distance</th><th class="num">Coins</th><th class="num">Duration</th><th>Submitted</th><th>Flags</th><th>Prize</th></tr>
+            </thead>
+            <tbody id="runs-body"></tbody>
+          </table>
+        </div>
+        <div class="pager"><button class="btn small" id="prev">‹ Prev</button><span id="page-info"></span><button class="btn small" id="next">Next ›</button></div>
+      </section>
+
+      <section id="tab-prize" class="panel hidden">
+        <p class="hint">Runs that reached the challenge target. Nothing is paid automatically: open each run, check the replay verification and flags, then approve or deny.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Player</th><th>Status</th><th class="num">Score</th><th class="num">Distance</th><th>Submitted</th><th>Prize</th></tr></thead>
+            <tbody id="prize-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-players" class="panel hidden">
+        <div class="filters">
+          <input id="p-q" type="search" placeholder="Search player name" />
+          <select id="p-sort">
+            <option value="best">Best verified score</option>
+            <option value="runs">Most runs</option>
+            <option value="created">Newest</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Player</th><th class="num">Best (verified)</th><th class="num">Runs</th><th class="num">Verified</th><th class="num">Flagged</th><th class="num">Rejected</th><th>Joined</th><th></th></tr></thead>
+            <tbody id="players-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Run detail drawer -->
+    <aside id="drawer" class="drawer hidden" aria-label="Run details">
+      <div class="drawer-inner">
+        <button class="close" id="drawer-close" aria-label="Close">×</button>
+        <div id="drawer-content"></div>
+      </div>
+    </aside>
+
+    <script type="module" src="./js/admin/admin.js"></script>
+  </body>
+</html>

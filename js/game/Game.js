@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ASSETS, RUN, SCORE } from '../config.js';
+import { ASSETS } from '../config.js';
 import { State, GameState } from './GameState.js';
 import { GameLoop } from './GameLoop.js';
 import { Renderer } from '../rendering/Renderer.js';
@@ -10,27 +10,43 @@ import { AudioManager } from '../systems/AudioManager.js';
 import { Input } from '../systems/Input.js';
 import { Storage } from '../systems/Storage.js';
 import { World } from '../world/World.js';
-import { Obstacles, speedAt, difficultyAt } from '../world/Obstacles.js';
+import { Obstacles } from '../world/Obstacles.js';
 import { Player } from '../player/Player.js';
 import { CameraController } from '../camera/CameraController.js';
 import { HUD } from '../ui/HUD.js';
 import { Menus } from '../ui/Menus.js';
 import { LoadingScreen } from '../ui/LoadingScreen.js';
+import { RunSim } from '../sim/RunSim.js';
+import { speedAt } from '../sim/ObstacleField.js';
+import { SIM_VERSION, TICK } from '../sim/determinism.js';
+import { Api } from '../net/Api.js';
+import { CHALLENGE } from '../shared/validation.js';
 
 const TEX = 'assets/textures/';
 const GAME_OVER_SCREEN_DELAY = 1.35; // seconds of crash animation before the results appear
+const MAX_STEPS_PER_FRAME = 12;
+
+const CAUSES = {
+  car: 'Hit a parked car', bus: 'Crashed into an abandoned bus', roadblock: 'Tripped on a roadblock',
+  concrete: 'Hit a concrete barrier', construction: 'Hit a construction barrier', debris: 'Tripped on debris',
+  sign: 'Hit a hanging sign', beam: 'Hit a construction beam', pit: 'Fell into a pit', debug: 'Run ended', quit: 'Run abandoned',
+};
+
+function randomSeed() {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return a[0];
+}
 
 /**
- * Top-level orchestrator: loading, state machine, gameplay rules (speed, scoring, collisions),
- * per-frame update order and rendering.
+ * Top-level orchestrator: loading, state machine, run lifecycle, rendering and online play.
  *
- * States: READY (main menu, live 3D scene) -> PLAYING <-> PAUSED, PLAYING -> GAME_OVER -> READY.
- * Restart = READY + PLAYING in the same frame: the world, obstacles and runner are reset in
- * place, no page reload.
+ * Gameplay is decided by a deterministic fixed-step simulation (js/sim/RunSim.js) seeded by the
+ * server. Each frame the simulation advances in whole ticks; rendering interpolates between the
+ * last two ticks. At the end of a ranked run the seed-bound input log is submitted and the server
+ * replays it to verify the score.
  *
- * Update order per frame:
- *   player (input, controller, animation) -> world (scroll, time of day, weather)
- *   -> obstacles (spawn, collide, coins) -> scoring -> camera -> audio -> HUD, then render.
+ * States: READY (main menu) -> PLAYING <-> PAUSED, PLAYING -> GAME_OVER -> READY.
  */
 export class Game {
   constructor(canvas) {
@@ -41,20 +57,25 @@ export class Game {
     this.perf = new PerformanceManager();
     this.audio = new AudioManager();
     this.assets = new AssetManager();
+    this.api = new Api();
 
     const params = new URLSearchParams(location.search);
     this.showFps = params.has('fps');
-    this.god = params.has('god'); // verification aid: no collisions
-    this.warp = Number(params.get('warp')) || 0; // verification aid: start a run N metres in (late-game difficulty)
+    this.god = params.has('god'); // testing aid: no collisions (never ranked)
+    this.warp = Number(params.get('warp')) || 0; // testing aid: start N metres in (never ranked)
+    this.debugRun = this.god || this.warp > 0;
 
+    this.sim = null;
+    this.run = null; // { ticket, ranked, submitted, result }
     this.speed = 0;
-    this.survival = 0;
-    this.score = 0;
-    this.coins = 0;
-    this.multiplier = 1;
+    this.renderDistance = 0;
+    this.acc = 0;
+    this.prev = { d: 0, x: 0, y: 0 };
+    this.view = { x: 0, y: 0 };
     this.bestScore = Storage.get('bestScore', 0);
     this.bestDistance = Storage.get('bestDistance', 0);
     this.crash = null;
+    this._starting = false;
   }
 
   async init() {
@@ -94,7 +115,7 @@ export class Game {
     this.obstacles = new Obstacles(this.scene, this.perf.quality);
 
     this.input = new Input(this.canvas);
-    this.player = new Player(character, this.input);
+    this.player = new Player(character);
     this.scene.add(this.player.root);
     this.player.onStep = () => this.audio.footstep(0.1 + this.world.atmosphere.wetness * 0.1);
     this.player.onEvent = (e) => this._onPlayerEvent(e);
@@ -107,6 +128,8 @@ export class Game {
       onResume: () => this.resume(),
       onRestart: () => this.restart(),
       onMainMenu: () => this.toMainMenu(),
+      onSaveName: (name) => this.saveName(name),
+      onOpenLeaderboard: () => this.openLeaderboard(),
     });
 
     this._bindInput();
@@ -121,12 +144,14 @@ export class Game {
       });
     };
 
-    // ---- precompile shaders (obstacles are spawned once so their programs compile too)
+    // ---- precompile shaders (a throwaway field is shown once so obstacle programs compile too)
     this.loading.setProgress(0.96, 'Compiling shaders…');
     this.world.update(0, 0, false, 0, this.cameraCtl.camera, r, this.player.position);
-    this.obstacles.update(0, 400, 0, this.player.controller, 0, false);
+    const warm = new RunSim(1);
+    this.obstacles.attach(warm.field);
+    warm.field.spawnAhead(400);
     await r.compileAsync(this.scene, this.cameraCtl.camera).catch(() => {});
-    this.obstacles.reset();
+    this.obstacles.attach(null);
 
     this.state.onChange((s, prev) => this._onStateChange(s, prev));
     this.loop = new GameLoop({
@@ -147,20 +172,85 @@ export class Game {
     this.loading.setProgress(1, 'Ready');
     this.state.set(State.READY);
 
-    // Optional start overrides for demos / verification: ?tod=night&weather=rain
     const params = new URLSearchParams(location.search);
     if (params.get('tod')) this.world.timeOfDay.setOverride(params.get('tod'), true);
     if (params.get('weather')) this.world.weather.force(params.get('weather'), true);
     this.world.sky.invalidate();
     this.loading.hide();
     this.loop.start();
+
+    this._initProfile();
+  }
+
+  // ------------------------------------------------------------- player profile / online
+  async _initProfile() {
+    const p = this.api.profile;
+    if (!p?.name) {
+      this.menus.setPlayer('', false);
+      this.menus.openNameEntry(false);
+      return;
+    }
+    this.menus.setPlayer(p.name, this.api.registered);
+    if (!this.api.registered) await this._tryRegister(p.name);
+    this._refreshNetNote();
+    const results = await this.api.flushPending();
+    if (results.length) console.info('[Net] Re-submitted pending runs:', results.map((r) => r.data?.status || r.error));
+  }
+
+  async _tryRegister(name) {
+    const r = await this.api.register(name);
+    if (r.ok) this.menus.setPlayer(this.api.profile.name, true);
+    return r;
+  }
+
+  _refreshNetNote() {
+    if (this.debugRun) this.menus.setNetNote('Testing mode (?god / ?warp): runs are not ranked.');
+    else if (!this.api.registered) this.menus.setNetNote('Offline: runs will not count for the leaderboard until the server can be reached.');
+    else this.menus.setNetNote('');
+  }
+
+  /** Called by the name-entry form. Returns an error message or null. */
+  async saveName(name) {
+    if (!this.api.registered) {
+      const r = await this.api.register(name);
+      if (r.ok) {
+        this.menus.setPlayer(this.api.profile.name, true);
+        this._refreshNetNote();
+        return null;
+      }
+      if (r.status === 0 || r.status >= 500) {
+        // server unreachable: keep the name locally and register later
+        this.api.setLocalName(name);
+        this.menus.setPlayer(name, false);
+        this._refreshNetNote();
+        return null;
+      }
+      return r.error;
+    }
+    const r = await this.api.rename(name);
+    if (r.ok) {
+      this.menus.setPlayer(this.api.profile.name, true);
+      return null;
+    }
+    return r.status === 0 ? 'Network unavailable — try again in a moment.' : r.error;
+  }
+
+  async openLeaderboard() {
+    this.menus.openLeaderboard();
+    const r = await this.api.leaderboard(50);
+    this.menus.renderLeaderboard(r, this.api.profile?.id);
   }
 
   // ------------------------------------------------------------- input
   _bindInput() {
+    for (const action of ['left', 'right', 'up', 'down']) {
+      this.input.on(action, () => {
+        if (this.state.is(State.PLAYING) && this.sim && !this.sim.over) this.sim.queue(action);
+      });
+    }
     this.input.on('start', (e) => {
       this.audio.unlock();
-      if (this.menus.settingsOpen || this.state.timeInState < 0.25) return;
+      if (this.menus.overlayOpen || this.state.timeInState < 0.25) return;
       if (this.state.is(State.READY)) {
         e?.preventDefault?.();
         this.startRun();
@@ -170,6 +260,7 @@ export class Game {
     });
     this.input.on('pause', () => {
       if (this.menus.settingsOpen) return this.menus.closeSettings();
+      if (this.menus.leaderboardOpen) return this.menus.closeLeaderboard();
       if (this.state.is(State.PLAYING)) this.pause();
       else if (this.state.is(State.PAUSED)) this.resume();
     });
@@ -181,7 +272,7 @@ export class Game {
       else if (this.state.is(State.PAUSED)) this.resume();
     });
 
-    // Demonstration / verification keys.
+    // Demonstration keys (cosmetic only: time of day, weather, fps, mute).
     const tod = this.world.timeOfDay;
     const weather = this.world.weather;
     this.input.on('key', (e) => {
@@ -198,7 +289,12 @@ export class Game {
         case 'KeyT': tod.speed = weather.speed = tod.speed === 1 ? 8 : 1; break;
         case 'KeyF': this.showFps = !this.showFps; break;
         case 'KeyM': this.audio.setMuted(!this.audio.muted); break;
-        case 'KeyK': if (this.state.is(State.PLAYING)) this._crash('wall', null); break;
+        case 'KeyK':
+          // forced crash exists only for unranked testing runs
+          if (this.state.is(State.PLAYING) && this.sim && !this.run?.ranked) {
+            this.sim.crash = { kind: 'wall', type: 'debug', tick: this.sim.tick, distance: this.sim.distance };
+          }
+          break;
         default: break;
       }
     });
@@ -211,10 +307,45 @@ export class Game {
     });
   }
 
-  // ------------------------------------------------------------- flow
-  startRun() {
-    if (!this.state.is(State.READY)) return;
+  // ------------------------------------------------------------- run lifecycle
+  async startRun() {
+    if (!this.state.is(State.READY) || this._starting || this.menus.overlayOpen) return;
+    if (!this.api.profile?.name) {
+      this.menus.openNameEntry(false);
+      return;
+    }
+    this._starting = true;
     this.audio.unlock();
+    const playBtn = document.getElementById('btn-play');
+    playBtn.textContent = 'CONNECTING…';
+
+    let ticket = null;
+    let note = '';
+    if (!this.debugRun) {
+      if (!this.api.registered) await this._tryRegister(this.api.profile.name);
+      if (this.api.registered) {
+        const r = await this.api.startRun();
+        if (r.ok && r.data?.simVersion === SIM_VERSION) ticket = r.data;
+        else if (r.ok) note = 'A new version of the game is available — refresh the page to play ranked runs.';
+        else note = r.status === 429 ? r.error : `Unranked run (${r.error})`;
+      } else note = 'Unranked run (offline).';
+    }
+    playBtn.textContent = 'PLAY';
+    this._starting = false;
+    if (!this.state.is(State.READY)) return;
+
+    this.run = { ticket, ranked: !!ticket, submitted: false, note, startedAt: performance.now() };
+    this.sim = new RunSim(ticket ? ticket.seed : randomSeed());
+    if (this.god) this.sim.invulnerable = true;
+    if (this.warp) {
+      this.sim.distance = this.warp;
+      this.sim.field.nextRowDist = this.warp + 80;
+      this.sim.speed = speedAt(this.warp);
+    }
+    this.obstacles.attach(this.sim.field);
+    this.player.setController(this.sim.controller);
+    this._syncPrev();
+    this.acc = 0;
     this.state.set(State.PLAYING);
   }
 
@@ -229,43 +360,57 @@ export class Game {
   restart() {
     this.audio.unlock();
     if (this.state.is(State.PLAYING)) return;
+    this._abandonActiveRun();
     this.state.set(State.READY);
-    this.state.set(State.PLAYING);
+    this.startRun();
   }
 
   toMainMenu() {
-    if (this.state.is(State.PAUSED) || this.state.is(State.GAME_OVER)) this.state.set(State.READY);
+    if (this.state.is(State.PAUSED) || this.state.is(State.GAME_OVER)) {
+      this._abandonActiveRun();
+      this.state.set(State.READY);
+    }
+  }
+
+  /** Leaving a ranked run from the pause menu still records it (as a quit at the current tick). */
+  _abandonActiveRun() {
+    if (this.state.is(State.PAUSED) && this.run?.ranked && !this.run.submitted && this.sim && !this.sim.over) {
+      this._submit('quit');
+    }
+  }
+
+  _syncPrev() {
+    const c = this.sim.controller;
+    this.prev.d = this.sim.distance;
+    this.prev.x = c.x;
+    this.prev.y = c.y;
   }
 
   _onStateChange(s, prev) {
     switch (s) {
       case State.READY:
         this.speed = 0;
-        this.survival = 0;
-        this.score = 0;
-        this.coins = 0;
-        this.multiplier = 1;
+        this.renderDistance = 0;
         this.crash = null;
         this._gameOverShown = false;
+        this.sim = null;
+        this.obstacles.attach(null);
         this.world.reset();
-        this.obstacles.reset();
+        this.player.setController(null);
         this.player.reset();
         this.cameraCtl.setMode('showcase');
         this.hud.setVisible(false);
         this.menus.showMenu(this.bestScore, this.bestDistance);
+        this.menus.setSubmitStatus('idle', '');
         this.audio.setMusicMode('menu');
         break;
       case State.PLAYING:
         if (prev === State.READY) {
-          if (this.warp) {
-            this.world.distance = this.warp;
-            this.obstacles.reset();
-            this.obstacles.nextRowDist = this.warp + 80;
-          }
-          this.speed = this.warp ? speedAt(this.warp) : RUN.startSpeed * 0.45;
           this.player.startRunning();
           this.cameraCtl.setMode('follow');
           this.audio.sfx('start');
+          if (this.run?.note) this.hud.toast(this.run.ranked ? 'RANKED RUN' : 'UNRANKED RUN');
+          else if (this.run?.ranked) this.hud.toast('RANKED RUN');
         }
         this.menus.hideAll();
         this.hud.setVisible(true);
@@ -294,48 +439,113 @@ export class Game {
     else if (e === 'bump') this.audio.sfx('bump');
   }
 
-  _crash(kind, obstacle) {
+  _crash() {
     if (!this.state.is(State.PLAYING)) return;
-    this.crash = { kind, type: obstacle?.type ?? 'debug', at: this.world.distance };
+    const sim = this.sim;
+    const kind = sim.crash.kind;
+    this.crash = { kind, type: sim.crash.type };
+    this.speed = sim.speed;
     this.player.die(kind);
     this.cameraCtl.shake(kind === 'pit' ? 0.5 : 0.95);
     this.hud.flash();
     this.audio.sfx(kind === 'pit' ? 'fall' : 'impact');
     this.audio.sfx('gameOver');
 
-    const distance = Math.floor(this.world.distance);
-    const score = Math.floor(this.score);
-    this.newBest = score > this.bestScore;
+    const s = sim.summary();
+    this.newBest = s.score > this.bestScore;
     if (this.newBest) {
-      this.bestScore = score;
-      Storage.set('bestScore', score);
+      this.bestScore = s.score;
+      Storage.set('bestScore', s.score);
       this.audio.sfx('newBest');
     }
-    if (distance > this.bestDistance) {
-      this.bestDistance = distance;
-      Storage.set('bestDistance', distance);
+    if (s.distance > this.bestDistance) {
+      this.bestDistance = s.distance;
+      Storage.set('bestDistance', s.distance);
     }
     this.state.set(State.GAME_OVER);
+
+    if (this.run?.ranked) this._submit('crash');
+    else this.menus.setSubmitStatus('offline', this.run?.note || 'Unranked run — not submitted.');
+  }
+
+  /** Send the seed-bound input log for server-side replay verification. */
+  async _submit(endReason) {
+    const run = this.run;
+    if (!run?.ranked || run.submitted) return;
+    run.submitted = true;
+    const sim = this.sim;
+    const payload = {
+      runId: run.ticket.runId,
+      simVersion: SIM_VERSION,
+      endReason,
+      inputs: sim.inputs,
+      summary: sim.summary(),
+      client: { playMs: Math.round(performance.now() - run.startedAt) },
+    };
+    const visible = endReason === 'crash';
+    if (visible) this.menus.setSubmitStatus('pending', 'Submitting your run for verification…');
+    const r = await this.api.submitRun(payload);
+    run.result = r;
+    if (!visible || this.run !== run) return;
+    this._showSubmitResult(r);
+  }
+
+  _showSubmitResult(r) {
+    if (!r.ok) {
+      if (r.status === 0) this.menus.setSubmitStatus('offline', "Couldn't reach the server. Your run is saved and will be submitted automatically next time.");
+      else this.menus.setSubmitStatus('rejected', `Submission failed: ${r.error}`);
+      return;
+    }
+    const d = r.data;
+    const score = Number(d.score).toLocaleString('en-US');
+    if (d.status === 'verified') {
+      let text = `Score ${score} verified by server replay${d.rank ? ` · leaderboard rank #${d.rank}` : ''}.`;
+      if (d.challenge?.qualifies) text += ` This run reaches the ${CHALLENGE.prize} challenge target and is now awaiting organiser review.`;
+      this.menus.setSubmitStatus('verified', text);
+    } else if (d.status === 'flagged') {
+      this.menus.setSubmitStatus('flagged', `Score ${score} recorded but flagged for manual review: ${d.reasons.join('; ')}.`);
+    } else {
+      this.menus.setSubmitStatus('rejected', `Run rejected: ${d.reasons.join('; ')}.`);
+    }
   }
 
   _showGameOver() {
     this._gameOverShown = true;
-    const names = {
-      car: 'Hit a parked car', bus: 'Crashed into an abandoned bus', roadblock: 'Tripped on a roadblock',
-      concrete: 'Hit a concrete barrier', construction: 'Hit a construction barrier', debris: 'Tripped on debris',
-      sign: 'Hit a hanging sign', beam: 'Hit a construction beam', pit: 'Fell into a pit', debug: 'Run ended',
-    };
+    const s = this.sim.summary();
     this.menus.showGameOver({
-      score: this.score,
-      distance: this.world.distance,
-      coins: this.coins,
+      score: s.score,
+      distance: s.distance,
+      coins: s.coins,
       best: this.bestScore,
       newBest: this.newBest,
-      cause: names[this.crash?.type] || '',
+      cause: CAUSES[this.crash?.type] || '',
     });
   }
 
   // ------------------------------------------------------------- frame
+  _stepSimulation(dt) {
+    const sim = this.sim;
+    this.acc += dt;
+    let steps = 0;
+    while (this.acc >= TICK && steps < MAX_STEPS_PER_FRAME && !sim.over) {
+      this._syncPrev();
+      const ev = sim.step();
+      if (ev.coins) this.audio.sfx('coin');
+      if (ev.nearMiss) this.audio.sfx('nearMiss');
+      if (ev.multiplier) this.hud.toast(`MULTIPLIER ×${ev.multiplier}`);
+      this.acc -= TICK;
+      steps++;
+    }
+    if (steps === MAX_STEPS_PER_FRAME) this.acc = 0; // very long frame: drop the backlog (sim time just slows)
+    const a = sim.over ? 1 : Math.min(1, this.acc / TICK);
+    const c = sim.controller;
+    this.renderDistance = this.prev.d + (sim.distance - this.prev.d) * a;
+    this.view.x = this.prev.x + (c.x - this.prev.x) * a;
+    this.view.y = this.prev.y + (c.y - this.prev.y) * a;
+    this.speed = sim.speed;
+    if (sim.over) this._crash();
+  }
+
   update(dt, rawDt) {
     const info = this.renderer.renderer.info.render;
     this.lastFrameStats = { calls: info.calls, triangles: info.triangles };
@@ -346,54 +556,31 @@ export class Game {
     const paused = this.state.is(State.PAUSED);
     const over = this.state.is(State.GAME_OVER);
 
-    if (playing) {
-      this.survival += dt;
-      const target = speedAt(this.world.distance);
-      this.speed += (target - this.speed) * (1 - Math.exp(-dt * 2));
+    if (playing && this.sim) {
+      this._stepSimulation(dt);
     } else if (over) {
-      // wall: the world stops almost at once; pit: it keeps drifting while the runner drops
+      // visual only: the world coasts to a stop after the crash
       this.speed *= Math.exp(-dt * (this.crash?.kind === 'pit' ? 2.5 : 14));
+      this.renderDistance += this.speed * dt;
       if (!this._gameOverShown && this.state.timeInState > GAME_OVER_SCREEN_DELAY) this._showGameOver();
     } else if (!paused) {
-      this.speed = 0; // menu: runner idles (paused keeps its speed for a seamless resume)
+      this.speed = 0;
     }
 
     const simDt = paused ? 0 : dt;
     this._simTime = (this._simTime || 0) + simDt;
-    this.player.update(simDt, this.speed);
+    this.player.update(simDt, this.speed, playing ? this.view : null);
 
-    const prevDistance = this.world.distance;
-    const atmos = this.world.update(simDt, this.speed, playing, this._simTime, this.cameraCtl.camera, this.renderer.renderer, this.player.position);
-    const dz = this.world.distance - prevDistance;
-
-    // obstacles, collisions and coins
-    const res = this.obstacles.update(simDt, this.world.distance, dz, this.player.controller, this._simTime, playing && !this.god);
-    if (playing) {
-      if (res.coins) {
-        this.coins += res.coins;
-        this.score += res.coins * SCORE.perCoin * this.multiplier;
-        this.audio.sfx('coin');
-      }
-      if (res.nearMiss) {
-        this.score += 10 * this.multiplier;
-        this.audio.sfx('nearMiss');
-      }
-      const mult = Math.min(SCORE.maxMultiplier, 1 + Math.floor(this.world.distance / SCORE.multiplierStep));
-      if (mult > this.multiplier) {
-        this.multiplier = mult;
-        this.hud.toast(`MULTIPLIER ×${mult}`);
-      }
-      this.score += dz * SCORE.perMetre * this.multiplier;
-      if (res.hit) this._crash(res.hit.kind, res.hit.o);
-    }
+    const atmos = this.world.update(simDt, this.speed, playing, this._simTime, this.cameraCtl.camera, this.renderer.renderer, this.player.position, this.renderDistance);
+    this.obstacles.update(this.renderDistance, this._simTime);
 
     this.player.setNightFactor(atmos.lamps);
     this.effects.setNightFactor(atmos.lamps);
     this.obstacles.setNight(atmos.lamps);
     this.cameraCtl.update(simDt, this.player, this.speed, this._simTime);
 
-    const difficulty = difficultyAt(this.world.distance);
-    this.audio.setIntensity(difficulty);
+    const sim = this.sim;
+    this.audio.setIntensity(sim ? sim.difficulty : 0);
     this.audio.update(dt, {
       rain: paused ? 0 : atmos.rain,
       gust: paused ? 0 : atmos.gust,
@@ -402,12 +589,13 @@ export class Game {
       running: playing,
     });
 
+    const score = sim ? sim.score : 0;
     this.hud.update({
-      score: this.score,
-      multiplier: this.multiplier,
-      distance: this.world.distance,
-      coins: this.coins,
-      best: Math.max(this.bestScore, this.score),
+      score,
+      multiplier: sim ? sim.multiplier : 1,
+      distance: sim ? sim.distance : 0,
+      coins: sim ? sim.coins : 0,
+      best: Math.max(this.bestScore, score),
       todLabel: atmos.label,
       weatherLabel: this.world.weather.state.label,
     });
@@ -415,7 +603,7 @@ export class Game {
       const st = this.lastFrameStats;
       this.hud.setFps(
         this.showFps,
-        `${this.perf.fps.toFixed(0)} fps · ${this.perf.tierName} · pr ${this.perf.pixelRatio.toFixed(2)}\n${st.calls} calls · ${(st.triangles / 1000).toFixed(0)}k tris · ${this.obstacles.active.length} obst`,
+        `${this.perf.fps.toFixed(0)} fps · ${this.perf.tierName} · pr ${this.perf.pixelRatio.toFixed(2)}\n${st.calls} calls · ${(st.triangles / 1000).toFixed(0)}k tris · ${sim ? sim.field.active.length : 0} obst`,
       );
     }
   }
@@ -426,33 +614,37 @@ export class Game {
 
   /** Exposed for automated verification (see README). */
   debugSnapshot() {
+    const sim = this.sim;
+    const c = sim ? sim.controller : this.player.controller;
     return {
       state: this.state.current,
-      distance: this.world.distance,
-      survival: this.survival,
+      ranked: !!this.run?.ranked,
+      runId: this.run?.ticket?.runId ?? null,
+      submit: this.run?.result ? { ok: this.run.result.ok, status: this.run.result.status, data: this.run.result.data } : null,
+      distance: sim ? sim.distance : 0,
+      ticks: sim ? sim.tick : 0,
       speed: this.speed,
-      difficulty: difficultyAt(this.world.distance),
-      score: this.score,
-      coins: this.coins,
-      multiplier: this.multiplier,
+      difficulty: sim ? sim.difficulty : 0,
+      score: sim ? sim.score : 0,
+      coins: sim ? sim.coins : 0,
+      multiplier: sim ? sim.multiplier : 1,
+      inputs: sim ? sim.inputs.length : 0,
       bestScore: this.bestScore,
       bestDistance: this.bestDistance,
       crash: this.crash,
-      lane: this.player.controller.lane,
-      x: this.player.controller.x,
-      y: this.player.controller.y,
-      sliding: this.player.controller.sliding,
-      obstacleStats: { ...this.obstacles.stats },
-      activeObstacles: this.obstacles.active.length,
-      activeCoins: this.obstacles.coins.length,
+      lane: c.lane,
+      x: c.x,
+      y: c.y,
+      sliding: c.sliding,
+      obstacleStats: sim ? { ...sim.field.stats } : {},
+      activeObstacles: sim ? sim.field.active.length : 0,
       timeOfDay: this.world.timeOfDay.state.label,
       weather: { ...this.world.weather.state },
       animation: this.player.anim.current,
-      clips: this.player.anim.clipNames,
       lastSfx: this.audio.lastSfx,
       audioState: this.audio.ctx?.state ?? 'locked',
-      musicStep: this.audio.music?.step ?? -1,
       musicMode: this.audio.music?.mode ?? null,
+      player: this.api.profile ? { id: this.api.profile.id, name: this.api.profile.name, registered: this.api.registered } : null,
       fps: this.perf.fps,
       tier: this.perf.tierName,
       pixelRatio: this.perf.pixelRatio,

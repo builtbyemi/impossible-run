@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OBSTACLE_TYPES } from '../sim/obstacleTypes.js';
 
 /**
  * Procedural, low-poly obstacle models built from merged, vertex-coloured boxes so every obstacle
@@ -10,7 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  *   hanging at head height -> slide           (hanging sign, full-width construction beam)
  *   dark glowing hole    -> jump              (pit)
  *
- * Every definition carries its gameplay hitbox: w (x), len (z), yMin..yMax and the avoidance `kind`.
+ * Gameplay hitboxes are spread in from js/sim/obstacleTypes.js (shared with the server-side verifier).
  */
 
 const C = (hex) => new THREE.Color(hex);
@@ -48,7 +49,8 @@ function wheels(halfW, len, r = 0.34) {
 
 export const OBSTACLE_DEFS = {
   car: {
-    kind: 'dodge', w: 1.9, len: 4.3, yMin: 0, yMax: 1.65, tints: ['#c0392b', '#2e86de', '#f1c40f', '#ecf0f1', '#27ae60', '#8e44ad', '#34495e'],
+    ...OBSTACLE_TYPES.car,
+    tints: ['#c0392b', '#2e86de', '#f1c40f', '#ecf0f1', '#27ae60', '#8e44ad', '#34495e'],
     body: () => merge([
       box(1.92, 0.22, 4.1, 0, 0.3, 0, '#2a2c31'),
       box(1.9, 0.6, 4.3, 0, 0.7, 0, '#ffffff'),
@@ -64,7 +66,8 @@ export const OBSTACLE_DEFS = {
     ]),
   },
   bus: {
-    kind: 'dodge', w: 2.2, len: 7.6, yMin: 0, yMax: 2.8, tints: ['#9c6b3c', '#6c7a5c', '#5b6c7d', '#8a4b3a'],
+    ...OBSTACLE_TYPES.bus,
+    tints: ['#9c6b3c', '#6c7a5c', '#5b6c7d', '#8a4b3a'],
     body: () => merge([
       box(2.2, 2.3, 7.6, 0, 1.5, 0, '#ffffff'),
       box(2.24, 0.62, 6.9, 0, 2.0, -0.1, '#15191f'),
@@ -78,7 +81,8 @@ export const OBSTACLE_DEFS = {
     ]),
   },
   roadblock: {
-    kind: 'jump', w: 2.1, len: 0.5, yMin: 0, yMax: 0.92, tints: ['#ffffff'],
+    ...OBSTACLE_TYPES.roadblock,
+    tints: ['#ffffff'],
     body: () => merge([
       box(0.12, 0.95, 0.42, -0.9, 0.47, 0, '#3b3f46'),
       box(0.12, 0.95, 0.42, 0.9, 0.47, 0, '#3b3f46'),
@@ -91,7 +95,8 @@ export const OBSTACLE_DEFS = {
     ]),
   },
   concrete: {
-    kind: 'jump', w: 2.1, len: 0.9, yMin: 0, yMax: 0.85, tints: ['#ffffff'],
+    ...OBSTACLE_TYPES.concrete,
+    tints: ['#ffffff'],
     body: () => merge([
       box(2.1, 0.36, 0.9, 0, 0.18, 0, '#9b9d9f'),
       box(2.1, 0.54, 0.46, 0, 0.62, 0, '#a9abad'),
@@ -103,7 +108,8 @@ export const OBSTACLE_DEFS = {
     ]),
   },
   construction: {
-    kind: 'jump', w: 2.2, len: 0.6, yMin: 0, yMax: 0.95, tints: ['#ffffff'],
+    ...OBSTACLE_TYPES.construction,
+    tints: ['#ffffff'],
     body: () => merge([
       box(0.1, 1.0, 0.55, -0.95, 0.5, 0, '#e2e2e2'),
       box(0.1, 1.0, 0.55, 0.95, 0.5, 0, '#e2e2e2'),
@@ -113,7 +119,8 @@ export const OBSTACLE_DEFS = {
     lights: () => merge([box(0.2, 0.2, 0.2, 0, 1.08, 0.1, '#ffb020')]),
   },
   debris: {
-    kind: 'jump', w: 2.0, len: 1.4, yMin: 0, yMax: 0.6, tints: ['#ffffff'],
+    ...OBSTACLE_TYPES.debris,
+    tints: ['#ffffff'],
     body: () => merge([
       box(0.9, 0.5, 0.8, -0.5, 0.25, 0.1, '#6b4a2b'),
       box(0.7, 0.62, 0.7, 0.35, 0.31, -0.2, '#4b5160'),
@@ -124,7 +131,8 @@ export const OBSTACLE_DEFS = {
     lights: () => merge([box(0.3, 0.06, 0.02, -0.5, 0.35, 0.51, '#ff9020')]),
   },
   sign: {
-    kind: 'slide', w: 2.2, len: 0.3, yMin: 1.1, yMax: 2.4, tints: ['#ffffff'],
+    ...OBSTACLE_TYPES.sign,
+    tints: ['#ffffff'],
     body: () => merge([
       box(2.3, 1.2, 0.18, 0, 1.75, 0, '#1a1d24'),
       box(2.36, 0.08, 0.22, 0, 1.15, 0, '#f2c200'),
@@ -140,7 +148,8 @@ export const OBSTACLE_DEFS = {
     ]),
   },
   beam: {
-    kind: 'slide', w: 8.6, len: 0.6, yMin: 1.12, yMax: 1.75, full: true, tints: ['#ffffff'],
+    ...OBSTACLE_TYPES.beam,
+    tints: ['#ffffff'],
     body: () => merge([
       ...stripes(8.8, 0.55, 0.6, 1.45, 0, '#f2c200', '#1b1b1b', 11),
       box(0.32, 2.4, 0.32, -4.55, 1.2, 0, '#3b3f46'),
@@ -153,7 +162,8 @@ export const OBSTACLE_DEFS = {
     ]),
   },
   pit: {
-    kind: 'pit', w: 2.3, len: 3.8, yMin: -10, yMax: 0, tints: ['#ffffff'],
+    ...OBSTACLE_TYPES.pit,
+    tints: ['#ffffff'],
     body: null,
     lights: () => merge([
       box(2.34, 0.04, 0.14, 0, 0.03, 1.9, '#ff6a00'),

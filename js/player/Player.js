@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AnimationController } from './AnimationController.js';
-import { CharacterController } from './CharacterController.js';
+import { RunnerController } from '../sim/RunnerController.js';
 import { radialTexture } from '../rendering/textures.js';
 import { RUN } from '../config.js';
 
@@ -8,11 +8,11 @@ const TARGET_HEIGHT = 1.78; // metres
 
 /**
  * The runner: a rigged GLTF character driven by AnimationController (clips) and
- * CharacterController (lanes / jump / slide). Adds procedural secondary motion on top of the
+ * the simulation's RunnerController (lanes / jump / slide). Adds procedural secondary motion on top of the
  * clips (lean into lane changes, slight yaw) and a soft contact shadow for ground contact.
  */
 export class Player {
-  constructor(gltf, input) {
+  constructor(gltf) {
     this.root = new THREE.Group();
     this.root.name = 'Player';
 
@@ -59,7 +59,9 @@ export class Player {
     const hips = model.getObjectByName('Hips') || model.getObjectByName('mixamorigHips') || rootBone;
 
     this.anim = new AnimationController(model, gltf.animations, { rootBoneName: hips?.name });
-    this.controller = new CharacterController(input);
+    // Idle controller for the menu; during a run Game hands over the simulation's controller.
+    this.idleController = new RunnerController();
+    this.controller = this.idleController;
 
     // Soft contact shadow – keeps the feet grounded even on tiers without shadow maps.
     const blob = new THREE.Mesh(
@@ -137,8 +139,12 @@ export class Player {
     this.anim.play('idle', 0, { force: true });
   }
 
+  /** Drive the visuals from a simulation controller (or back to the idle one with null). */
+  setController(c) {
+    this.controller = c || this.idleController;
+  }
+
   startRunning() {
-    this.controller.enabled = true;
     this.anim.setBase('run', 0.35);
   }
 
@@ -168,10 +174,12 @@ export class Player {
     this.rimUniforms.rimStrength.value = 0.04 + 0.28 * n;
   }
 
-  update(dt, speed) {
+  /**
+   * @param view optional interpolated {x, y} between simulation ticks (smooth on any refresh rate)
+   */
+  update(dt, speed, view = null) {
     const c = this.controller;
-    if (!this.dead) c.update(dt);
-    else this._updateDead(dt);
+    if (this.dead) this._updateDead(dt);
 
     for (const e of c.drainEvents()) {
       this.onEvent?.(e);
@@ -210,8 +218,8 @@ export class Player {
     this.pivot.rotation.z = this.lean;
     this.pivot.rotation.y = this.yaw;
 
-    this.root.position.x = c.x;
-    this.pivot.position.y = c.y;
+    this.root.position.x = !this.dead && view ? view.x : c.x;
+    this.pivot.position.y = !this.dead && view ? view.y : c.y;
     this.blob.visible = c.y > -0.05;
 
     // Contact shadow shrinks and fades with height.

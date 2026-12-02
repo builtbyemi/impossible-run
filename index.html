@@ -51,12 +51,25 @@
         <div class="menu-panel">
           <div class="logo big">IMPOSSIBLE<span>RUN</span></div>
           <div class="tagline">Run the neon city. Don't stop.</div>
+          <div class="player-line">
+            <span class="player-dot" id="player-dot"></span>
+            <span>Running as <b id="menu-player-name">—</b></span>
+            <button class="link-btn" id="btn-change-name">change</button>
+          </div>
           <div class="best-line">
             <div><label>BEST SCORE</label><b id="menu-best-score">0</b></div>
             <div><label>BEST DISTANCE</label><b id="menu-best-dist">0 m</b></div>
           </div>
+          <div class="challenge">
+            <div class="challenge-top"><span class="challenge-tag">CHALLENGE</span><b id="challenge-prize">₦2,000</b></div>
+            <div class="challenge-text">Reach <b id="challenge-target">500,000</b> points to qualify. Every qualifying run is checked by the organiser before any reward is paid.</div>
+          </div>
           <button class="btn primary" id="btn-play">PLAY</button>
-          <button class="btn ghost" id="btn-settings">SETTINGS</button>
+          <div class="btn-row">
+            <button class="btn ghost" id="btn-leaderboard">LEADERBOARD</button>
+            <button class="btn ghost" id="btn-settings">SETTINGS</button>
+          </div>
+          <div class="net-note hidden" id="menu-net-note"></div>
           <div class="controls">
             <div class="ctl desktop-only"><kbd>←</kbd><kbd>→</kbd><span>change lane</span></div>
             <div class="ctl desktop-only"><kbd>↑</kbd><kbd>Space</kbd><span>jump</span></div>
@@ -90,8 +103,42 @@
             <div class="res"><label>COINS</label><b id="go-coins">0</b></div>
             <div class="res"><label>BEST</label><b id="go-best">0</b></div>
           </div>
+          <div class="submit-status" id="go-submit" data-state="idle"></div>
           <button class="btn primary" id="btn-retry">RETRY</button>
-          <button class="btn ghost" id="btn-go-menu">MAIN MENU</button>
+          <div class="btn-row">
+            <button class="btn ghost" id="btn-go-leaderboard">LEADERBOARD</button>
+            <button class="btn ghost" id="btn-go-menu">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- First-visit name entry -->
+      <div id="name-entry" class="screen dim hidden">
+        <form class="menu-panel small" id="name-form" autocomplete="off" novalidate>
+          <div class="logo mid">IMPOSSIBLE<span>RUN</span></div>
+          <div class="screen-title small-title" id="name-title">ENTER YOUR NAME</div>
+          <p class="name-help">This is the name shown on the public leaderboard. No account, email or password needed.</p>
+          <input class="text-input" id="name-input" type="text" inputmode="text" maxlength="16" spellcheck="false"
+                 autocapitalize="off" autocomplete="nickname" placeholder="Runner name" aria-label="Display name" />
+          <div class="field-error" id="name-error" role="alert"></div>
+          <button class="btn primary" id="btn-name-save" type="submit">CONTINUE</button>
+          <button class="btn ghost hidden" id="btn-name-cancel" type="button">CANCEL</button>
+        </form>
+      </div>
+
+      <!-- Leaderboard -->
+      <div id="leaderboard" class="screen dim hidden">
+        <div class="menu-panel small wide">
+          <div class="screen-title">LEADERBOARD</div>
+          <div class="lb-sub">Verified runs only · <span id="lb-challenge">reach 500,000 for the ₦2,000 challenge</span></div>
+          <div class="lb-table-wrap">
+            <table class="lb-table">
+              <thead><tr><th>#</th><th>RUNNER</th><th class="num">SCORE</th><th class="num">DIST</th></tr></thead>
+              <tbody id="lb-body"></tbody>
+            </table>
+            <div class="lb-state" id="lb-state">Loading…</div>
+          </div>
+          <button class="btn primary" id="btn-lb-close">CLOSE</button>
         </div>
       </div>
 

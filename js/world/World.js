@@ -110,10 +110,12 @@ export class World {
    * @param speed    current run speed (m/s); 0 when idle
    * @param playing  whether survival time advances the environment schedules
    */
-  update(dt, speed, playing, elapsed, camera, renderer, focus) {
+  update(dt, speed, playing, elapsed, camera, renderer, focus, distance = null) {
     this._elapsed = elapsed;
-    const dz = speed * dt;
-    this.distance += dz;
+    // During a run the distance comes from the fixed-step simulation (interpolated for display).
+    const next = distance ?? this.distance + speed * dt;
+    const dz = Math.max(0, next - this.distance);
+    this.distance = next;
 
     const tod = this.timeOfDay.update(dt, playing);
     const w = this.weather.update(dt, playing, elapsed);
