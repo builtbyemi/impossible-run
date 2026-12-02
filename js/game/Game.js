@@ -20,7 +20,6 @@ import { RunSim } from '../sim/RunSim.js';
 import { speedAt } from '../sim/ObstacleField.js';
 import { SIM_VERSION, TICK } from '../sim/determinism.js';
 import { Api } from '../net/Api.js';
-import { CHALLENGE } from '../shared/validation.js';
 
 const TEX = 'assets/textures/';
 const GAME_OVER_SCREEN_DELAY = 1.35; // seconds of crash animation before the results appear
@@ -128,8 +127,11 @@ export class Game {
       onResume: () => this.resume(),
       onRestart: () => this.restart(),
       onMainMenu: () => this.toMainMenu(),
-      onSaveName: (name) => this.saveName(name),
-      onOpenLeaderboard: () => this.openLeaderboard(),
+      onSaveProfile: (mode, name, contact) => this.saveProfile(mode, name, contact),
+      onRecover: (name, code) => this.recoverAccount(name, code),
+      onLeaderboardView: (view) => this.leaderboardView(view),
+      isRegistered: () => this.api.registered,
+      myId: () => this.api.profile?.id,
     });
 
     this._bindInput();
@@ -182,63 +184,144 @@ export class Game {
     this._initProfile();
   }
 
-  // ------------------------------------------------------------- player profile / online
+  // ------------------------------------------------------------- player identity / online
   async _initProfile() {
     const p = this.api.profile;
-    if (!p?.name) {
-      this.menus.setPlayer('', false);
-      this.menus.openNameEntry(false);
-      return;
+    const pending = Storage.get('pendingRegistration', null);
+    if (!this.api.registered && pending) {
+      // registered while offline: finish it now
+      const r = await this.api.register(pending.name, pending.contact);
+      if (r.ok) {
+        Storage.set('pendingRegistration', null);
+        this.menus.showRecoveryCode(r.data.recoveryCode);
+      }
     }
-    this.menus.setPlayer(p.name, this.api.registered);
-    if (!this.api.registered) await this._tryRegister(p.name);
+    if (!this.api.registered && !pending) {
+      this.menus.setPlayer(p?.name || '', false);
+      this.menus.openProfileForm('register', { name: p?.name || '' });
+    } else {
+      this.menus.setPlayer(this.api.profile?.name || pending?.name, this.api.registered);
+    }
     this._refreshNetNote();
+    this.refreshCompetition();
+    if (!this.api.registered) return;
+
+    const prof = await this.api.fetchProfile();
+    if (prof.ok) {
+      this.menus.setPlayer(this.api.profile.name, true);
+      const c = prof.data.player.contact;
+      if (!c.whatsapp && !c.telegram) this.menus.openProfileForm('contact', { contact: c, canCancel: true });
+    } else if (prof.status === 401) {
+      this.menus.setPlayer(this.api.profile?.name || '', false);
+      this.menus.openProfileForm('register', { name: this.api.profile?.name || '' });
+    }
     const results = await this.api.flushPending();
     if (results.length) console.info('[Net] Re-submitted pending runs:', results.map((r) => r.data?.status || r.error));
   }
 
-  async _tryRegister(name) {
-    const r = await this.api.register(name);
-    if (r.ok) this.menus.setPlayer(this.api.profile.name, true);
-    return r;
-  }
-
   _refreshNetNote() {
     if (this.debugRun) this.menus.setNetNote('Testing mode (?god / ?warp): runs are not ranked.');
-    else if (!this.api.registered) this.menus.setNetNote('Offline: runs will not count for the leaderboard until the server can be reached.');
+    else if (!this.api.registered) this.menus.setNetNote('Offline: runs will not count for leaderboards until the server can be reached.');
     else this.menus.setNetNote('');
   }
 
-  /** Called by the name-entry form. Returns an error message or null. */
-  async saveName(name) {
-    if (!this.api.registered) {
-      const r = await this.api.register(name);
+  /** Registration / rename / contact form. Returns { error } or { recoveryCode }. */
+  async saveProfile(mode, name, contact) {
+    if (mode === 'register') {
+      const r = await this.api.register(name, contact);
       if (r.ok) {
+        Storage.set('pendingRegistration', null);
         this.menus.setPlayer(this.api.profile.name, true);
         this._refreshNetNote();
-        return null;
+        this.refreshCompetition();
+        return { recoveryCode: r.data.recoveryCode };
       }
       if (r.status === 0 || r.status >= 500) {
-        // server unreachable: keep the name locally and register later
+        // server unreachable: play unranked now, finish registration automatically later
+        Storage.set('pendingRegistration', { name, contact });
         this.api.setLocalName(name);
         this.menus.setPlayer(name, false);
         this._refreshNetNote();
-        return null;
+        return {};
       }
-      return r.error;
+      return { error: r.error };
     }
-    const r = await this.api.rename(name);
-    if (r.ok) {
-      this.menus.setPlayer(this.api.profile.name, true);
-      return null;
+    if (mode === 'rename') {
+      const r = await this.api.rename(name);
+      if (r.ok) {
+        this.menus.setPlayer(this.api.profile.name, true);
+        return {};
+      }
+      return { error: r.status === 0 ? 'Network unavailable — try again in a moment.' : r.error };
     }
-    return r.status === 0 ? 'Network unavailable — try again in a moment.' : r.error;
+    const r = await this.api.updateContact(contact);
+    return r.ok ? {} : { error: r.status === 0 ? 'Network unavailable — try again in a moment.' : r.error };
   }
 
-  async openLeaderboard() {
-    this.menus.openLeaderboard();
-    const r = await this.api.leaderboard(50);
-    this.menus.renderLeaderboard(r, this.api.profile?.id);
+  async recoverAccount(name, code) {
+    const r = await this.api.recover(name, code);
+    if (!r.ok) return { error: r.status === 0 ? 'Network unavailable — try again in a moment.' : r.error };
+    Storage.set('pendingRegistration', null);
+    this.menus.setPlayer(this.api.profile.name, true);
+    this._refreshNetNote();
+    this.refreshCompetition();
+    return { recoveryCode: r.data.recoveryCode };
+  }
+
+  leaderboardView(view) {
+    if (view === 'weekly') {
+      const c = this.competition;
+      return c ? this.api.leaderboard('weekly', { id: c.id }) : this.api.leaderboard('competition');
+    }
+    return this.api.leaderboard(view);
+  }
+
+  // ------------------------------------------------------------- weekly competition
+  /** Fetch the featured competition (server-scheduled) and this player's standing in it. */
+  async refreshCompetition() {
+    const r = await this.api.leaderboard('competition');
+    if (!r.ok) return;
+    const prevState = this.competition?.state;
+    this.competition = r.data.competition;
+    // server clock offset: countdowns never trust the device clock
+    this.serverOffset = new Date(r.data.serverNow).getTime() - Date.now();
+    this.compStanding = null;
+    if (this.competition && this.api.registered) {
+      const me = await this.api.leaderboard('me');
+      if (me.ok && me.data.current?.id === this.competition.id) this.compStanding = me.data.current.standing;
+    }
+    if (prevState === 'ACTIVE' && this.competition?.state !== 'ACTIVE') {
+      this.compEndedNotice = 'The challenge has ended. Submissions are closed — tap to see the final results.';
+      if (this.state.is(State.READY)) this.hud.toast('CHALLENGE ENDED');
+    }
+    this._renderCompetition();
+  }
+
+  _countdownText() {
+    const c = this.competition;
+    if (!c) return '';
+    const now = Date.now() + (this.serverOffset || 0);
+    const target = c.state === 'UPCOMING' ? new Date(c.startsAt).getTime() : new Date(c.endsAt).getTime();
+    if (c.state === 'COMPLETED' || c.state === 'ARCHIVED') return 'FINAL';
+    let ms = Math.max(0, target - now);
+    if (ms === 0 && !this._compRefreshing) {
+      // deadline crossed while the game is open: ask the server for the new state
+      this._compRefreshing = true;
+      setTimeout(() => this.refreshCompetition().finally(() => (this._compRefreshing = false)), 1500);
+    }
+    const d = Math.floor(ms / 86400000);
+    ms -= d * 86400000;
+    const h = Math.floor(ms / 3600000);
+    ms -= h * 3600000;
+    const m = Math.floor(ms / 60000);
+    const s = Math.floor((ms - m * 60000) / 1000);
+    const label = c.state === 'UPCOMING' ? 'STARTS IN' : 'ENDS IN';
+    const body = d > 0 ? `${d}d ${h}h ${m}m` : h > 0 ? `${h}h ${m}m` : `${m}m ${String(s).padStart(2, '0')}s`;
+    return `⏱️ ${label} ${body}`;
+  }
+
+  _renderCompetition() {
+    this.menus.renderCompetition(this.competition, this.compStanding, this._countdownText(), this.compEndedNotice);
   }
 
   // ------------------------------------------------------------- input
@@ -311,7 +394,7 @@ export class Game {
   async startRun() {
     if (!this.state.is(State.READY) || this._starting || this.menus.overlayOpen) return;
     if (!this.api.profile?.name) {
-      this.menus.openNameEntry(false);
+      this.menus.openProfileForm('register');
       return;
     }
     this._starting = true;
@@ -403,6 +486,10 @@ export class Game {
         this.menus.showMenu(this.bestScore, this.bestDistance);
         this.menus.setSubmitStatus('idle', '');
         this.audio.setMusicMode('menu');
+        if (prev && performance.now() - (this._compFetchedAt || 0) > 20000) {
+          this._compFetchedAt = performance.now();
+          this.refreshCompetition();
+        } else this._renderCompetition();
         break;
       case State.PLAYING:
         if (prev === State.READY) {
@@ -500,7 +587,10 @@ export class Game {
     const score = Number(d.score).toLocaleString('en-US');
     if (d.status === 'verified') {
       let text = `Score ${score} verified by server replay${d.rank ? ` · leaderboard rank #${d.rank}` : ''}.`;
-      if (d.challenge?.qualifies) text += ` This run reaches the ${CHALLENGE.prize} challenge target and is now awaiting organiser review.`;
+      if (d.competition?.counted) text += ` Counts for the weekly challenge: your rank #${d.competition.rank}.`;
+      else if (d.competition?.best) text += ` Your weekly best is still ${Number(d.competition.best).toLocaleString('en-US')} (rank #${d.competition.rank}).`;
+      if (d.challenge?.qualifies) text += ' Very high score: the organiser will review this run.';
+      this._compFetchedAt = 0; // refresh the competition card when back on the menu
       this.menus.setSubmitStatus('verified', text);
     } else if (d.status === 'flagged') {
       this.menus.setSubmitStatus('flagged', `Score ${score} recorded but flagged for manual review: ${d.reasons.join('; ')}.`);
@@ -565,6 +655,11 @@ export class Game {
       if (!this._gameOverShown && this.state.timeInState > GAME_OVER_SCREEN_DELAY) this._showGameOver();
     } else if (!paused) {
       this.speed = 0;
+      // live competition countdown on the menu (text only, once per second)
+      if (this.state.is(State.READY) && this._simTime - (this._lastCountdown || 0) > 1) {
+        this._lastCountdown = this._simTime;
+        this._renderCompetition();
+      }
     }
 
     const simDt = paused ? 0 : dt;

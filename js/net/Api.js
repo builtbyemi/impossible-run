@@ -49,11 +49,29 @@ export class Api {
     Storage.set('profile', p);
   }
 
-  /** Create the player on the server (or rename if already registered). */
-  async register(name) {
-    if (this.registered) return this.rename(name);
-    const r = await this.request('/player', { method: 'POST', body: { name } });
+  /** Register a new player (username + private contact). Response includes a one-time recovery code. */
+  async register(name, contact = {}) {
+    const r = await this.request('/player', { method: 'POST', body: { name, ...contact } });
     if (r.ok) this._saveProfile({ id: r.data.player.id, name: r.data.player.name, token: r.data.token });
+    return r;
+  }
+
+  /** Restore an identity on a new device with username + recovery code. */
+  async recover(name, recoveryCode) {
+    const r = await this.request('/player', { method: 'POST', body: { action: 'recover', name, recoveryCode } });
+    if (r.ok) this._saveProfile({ id: r.data.player.id, name: r.data.player.name, token: r.data.token });
+    return r;
+  }
+
+  async updateContact(contact) {
+    return this.request('/player', { method: 'POST', body: { action: 'contact', ...contact }, auth: true });
+  }
+
+  /** Own profile from the server; drops a token the server no longer knows. */
+  async fetchProfile() {
+    const r = await this.request('/player', { auth: true });
+    if (!r.ok && r.status === 401 && r.data?.code === 'unknown_player') this._saveProfile({ name: this.profile?.name });
+    if (r.ok) this._saveProfile({ ...this.profile, id: r.data.player.id, name: r.data.player.name });
     return r;
   }
 
@@ -99,7 +117,9 @@ export class Api {
     return results;
   }
 
-  async leaderboard(limit = 50) {
-    return this.request(`/leaderboard?limit=${limit}`, { timeout: 8000 });
+  /** view: 'competition' | 'weekly' (needs id) | 'alltime' | 'history' | 'me' */
+  async leaderboard(view, params = {}) {
+    const qs = new URLSearchParams({ view, ...params });
+    return this.request(`/leaderboard?${qs}`, { timeout: 8000, auth: view === 'me' });
   }
 }

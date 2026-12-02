@@ -18,9 +18,22 @@ export const TRACK = {
 };
 
 export const RUN = {
-  startSpeed: 14, // m/s at the start of a run
-  maxSpeed: 30, // m/s cap
-  speedRampDistance: 2600, // metres over which speed eases toward maxSpeed (1 - e^-d/ramp)
+  startSpeed: 14, // m/s at the start of a run (before easing up to the curve below)
+  /**
+   * Running speed by DISTANCE travelled: [metres, m/s] points, linearly interpolated.
+   * After the last point speed keeps rising by `speedPerKmAfter` up to `maxSpeed`.
+   *   0–500 m manageable · 500–2,000 faster · 2,000–5,000 demanding · 5,000–10,000 advanced · 10,000+ extreme
+   */
+  speedCurve: [
+    [0, 14],
+    [500, 16.5],
+    [2000, 21],
+    [5000, 26],
+    [10000, 31],
+    [20000, 35],
+  ],
+  speedPerKmAfter: 0.25,
+  maxSpeed: 40,
   laneChangeTime: 0.16, // seconds to move between lanes
   jumpHeight: 1.45,
   jumpDuration: 0.7,
@@ -29,11 +42,22 @@ export const RUN = {
 };
 
 /**
- * Obstacle / difficulty tuning. `d` is the difficulty 0..1 = 1 - e^(-distance / rampDistance).
+ * Obstacle / difficulty tuning (all driven by distance travelled, never by elapsed time).
  * Row spacing is expressed in seconds of running so it stays fair at every speed.
  */
 export const DIFFICULTY = {
-  rampDistance: 2200,
+  /**
+   * Pattern difficulty 0..1 by distance ([metres, d] points, linearly interpolated, capped at 1).
+   * d unlocks harder row templates and shrinks the gap between rows (rowGapStart -> rowGapEnd).
+   */
+  curve: [
+    [0, 0],
+    [500, 0.12],
+    [2000, 0.38],
+    [5000, 0.62],
+    [10000, 0.85],
+    [20000, 1],
+  ],
   firstObstacleDistance: 80, // metres of empty track at the start of a run
   spawnAhead: 240, // obstacles are created this far ahead (well inside the fog/visible range)
   rowGapStart: 1.85, // seconds between obstacle rows at d = 0

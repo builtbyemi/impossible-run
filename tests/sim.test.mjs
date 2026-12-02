@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { RunSim, replay } from '../js/sim/RunSim.js';
 import { dexp, createRng } from '../js/sim/determinism.js';
 import { botDecide } from './bot.js';
+import { speedAt, difficultyAt } from '../js/sim/ObstacleField.js';
 
 let failures = 0;
 const test = (name, fn) => {
@@ -74,6 +75,57 @@ test('tampered inputs change the outcome', () => {
   const tampered = s.inputs.filter((_, i) => i % 3 !== 0);
   const r = replay(4242, tampered, s.tick, 1e9).sim.summary();
   assert.notDeepEqual(r, s.summary());
+});
+
+test('difficulty rises with distance (speed + density) and keeps rising past 10 km', () => {
+  const pts = [0, 500, 2000, 5000, 10000, 20000, 40000];
+  for (let i = 1; i < pts.length; i++) {
+    assert.ok(speedAt(pts[i]) > speedAt(pts[i - 1]), `speed ${pts[i]}`);
+    if (pts[i] <= 20000) assert.ok(difficultyAt(pts[i]) > difficultyAt(pts[i - 1]), `difficulty ${pts[i]}`);
+  }
+  // no sudden jumps: speed changes by < 0.05 m/s per metre anywhere
+  for (let d = 0; d < 30000; d += 10) assert.ok(Math.abs(speedAt(d + 10) - speedAt(d)) < 0.5);
+});
+
+test('every generated row (0–30 km, 200 seeds) leaves an escape lane', () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const s = new RunSim(seed);
+    const rows = new Map();
+    s.field.onSpawn = (o) => {
+      const start = Math.round((o.dist - o.def.len / 2) * 1000);
+      if (!rows.has(start)) rows.set(start, []);
+      rows.get(start).push(o);
+    };
+    s.field.spawnAhead(30000);
+    for (const [start, obs] of rows) {
+      const blocked = [false, false, false];
+      for (const o of obs) {
+        if (o.def.kind !== 'dodge') continue;
+        if (o.lane < 0) blocked.fill(true);
+        else blocked[o.lane] = true;
+      }
+      assert.ok(blocked.includes(false), `seed ${seed}: unavoidable row at ${start / 1000} m`);
+    }
+  }
+});
+
+test('the high-speed zone (12 km+) is survivable by the autopilot for a while', () => {
+  let best = 0;
+  for (const seed of [3, 5, 8, 13]) {
+    const s = new RunSim(seed);
+    s.distance = 12000;
+    s.field.nextRowDist = 12080;
+    s.speed = 32;
+    const rand = createRng(seed);
+    while (!s.crash && s.tick < 120 * 60) {
+      const a = botDecide(s, rand, 0.04);
+      if (a) s.queue(a);
+      s.step();
+    }
+    best = Math.max(best, s.distance - 12000);
+  }
+  console.log(`        autopilot covered up to ${best.toFixed(0)} m beyond 12 km`);
+  assert.ok(best > 500);
 });
 
 test('replay performance: 20 minutes of play verifies quickly', () => {

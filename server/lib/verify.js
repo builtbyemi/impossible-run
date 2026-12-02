@@ -149,7 +149,7 @@ export function verifyRun(run, sub, context) {
   if (hist && hist.verifiedRuns >= 3 && result.score > 100_000 && result.score > hist.bestScore * 5) {
     flags.push('score is more than 5x the player\'s previous best');
   }
-  if (result.score >= CHALLENGE.targetScore) flags.push(`reaches the ${CHALLENGE.targetScore.toLocaleString('en-US')}-point challenge target (manual review required)`);
+  if (result.score >= CHALLENGE.targetScore) flags.push(`reaches the ${CHALLENGE.targetScore.toLocaleString('en-US')}-point review threshold (manual review required)`);
 
   const status = reasons.length ? 'rejected' : flags.some((f) => !f.startsWith('reaches the')) ? 'flagged' : 'verified';
   return {

@@ -403,6 +403,67 @@ body.touch .desktop-only { display: none; }
 .submit-status[data-state='offline'] { background: rgba(148, 163, 184, 0.14); color: #e2e8f0; }
 .submit-status b { color: #fff; }
 
+/* ---------- Weekly competition ---------- */
+#recovery { z-index: 12; }
+.comp-card {
+  font: inherit; color: var(--ink); text-align: left; cursor: pointer; width: 100%;
+  padding: 12px 14px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(255, 63, 164, 0.22), rgba(41, 240, 255, 0.14));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: grid; gap: 6px;
+}
+.comp-card:hover { border-color: rgba(41, 240, 255, 0.6); }
+.comp-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.comp-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.22em; color: var(--accent-2); }
+.comp-timer {
+  font-size: 12px; font-weight: 800; letter-spacing: 0.06em; font-variant-numeric: tabular-nums;
+  padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.35); white-space: nowrap;
+}
+.comp-name { font-weight: 900; font-style: italic; font-size: 15px; letter-spacing: 0.03em; }
+.comp-row { display: grid; grid-template-columns: 1.2fr 1fr 0.7fr; gap: 8px; }
+.comp-row label { display: block; font-size: 9px; letter-spacing: 0.2em; color: var(--ink-dim); }
+.comp-row b { font-size: 18px; font-weight: 900; font-style: italic; font-variant-numeric: tabular-nums; }
+#comp-prize { color: #ffd34a; }
+.comp-note { font-size: 11px; color: var(--ink-dim); line-height: 1.4; }
+.comp-note:empty { display: none; }
+.comp-card.ended { background: linear-gradient(135deg, rgba(148, 163, 184, 0.18), rgba(41, 240, 255, 0.08)); }
+
+.menu-panel.scroll { max-height: calc(100vh - 32px); overflow-y: auto; touch-action: pan-y; }
+.field { display: grid; gap: 5px; text-align: left; }
+.field > span { font-size: 10px; letter-spacing: 0.18em; color: var(--ink-dim); font-weight: 700; }
+.field em { font-style: normal; letter-spacing: 0.04em; opacity: 0.75; font-weight: 400; }
+.text-input.small { font-size: 15px; padding: 10px 12px; text-align: left; }
+.contact-fields { display: grid; gap: 10px; }
+.link-btn.center { justify-self: center; font-size: 11px; }
+.recovery-code {
+  font: 800 22px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; text-align: center;
+  padding: 14px 10px; border-radius: 12px; background: rgba(255, 211, 74, 0.1); border: 1px dashed rgba(255, 211, 74, 0.6);
+  color: #ffd34a; user-select: all; -webkit-user-select: all;
+}
+
+.lb-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: rgba(0, 0, 0, 0.25); padding: 4px; border-radius: 12px; }
+.lb-tab {
+  font: inherit; font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: var(--ink-dim);
+  background: none; border: none; border-radius: 9px; padding: 8px 4px; cursor: pointer; line-height: 1.2;
+}
+.lb-tab.active { background: rgba(41, 240, 255, 0.16); color: var(--ink); }
+.lb-records { padding: 12px; display: grid; gap: 10px; font-size: 13px; }
+.rec-card { background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 10px 12px; }
+.rec-card label { display: block; font-size: 9px; letter-spacing: 0.2em; color: var(--ink-dim); margin-bottom: 3px; }
+.rec-card b { font-size: 20px; font-weight: 900; font-style: italic; font-variant-numeric: tabular-nums; }
+.rec-card small { color: var(--ink-dim); margin-left: 6px; }
+.rec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.hist-item { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.hist-item:first-child { border-top: none; }
+.hist-name { font-weight: 800; }
+.hist-meta { color: var(--ink-dim); font-size: 12px; }
+.lb-table td.st { font-size: 10px; letter-spacing: 0.1em; color: #a7f3d0; }
+
+@media (max-width: 640px) {
+  .comp-row b { font-size: 16px; }
+  .lb-tab { font-size: 9px; }
+}
+
 @media (max-width: 640px) {
   #menu {
     justify-content: center;

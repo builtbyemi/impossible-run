@@ -107,3 +107,11 @@ pre { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--dim); backg
   .kv { grid-template-columns: 1fr; }
   .kv dt { margin-top: 6px; }
 }
+
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--dim); }
+.card.comp { padding: 18px; margin-bottom: 16px; }
+.card.comp h2 { font-size: 20px; font-weight: 900; font-style: italic; margin-bottom: 6px; }
+.card.comp h3 { font-size: 11px; letter-spacing: 0.18em; color: var(--dim); text-transform: uppercase; margin: 18px 0 8px; }
+.card.comp .kv { margin-top: 10px; }
+.badge.active, .badge.final { background: rgba(41, 240, 255, 0.16); color: #a5f3fc; }
+.badge.upcoming, .badge.completed, .badge.archived { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }

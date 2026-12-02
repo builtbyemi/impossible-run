@@ -6,6 +6,7 @@ import { requirePlayer } from '../server/lib/players.js';
 import { validateSubmission, verifyRun } from '../server/lib/verify.js';
 import { SIM_VERSION } from '../js/sim/determinism.js';
 import { CHALLENGE } from '../js/shared/validation.js';
+import { recomputeEntry, playerStanding } from '../server/lib/competitions.js';
 
 /**
  * POST /api/run?action=start   (Bearer token)  -> { runId, seed, simVersion }
@@ -22,10 +23,13 @@ export default route(['POST'], async (req, res) => {
     await rateLimit(`run-start:ip:${ip}`, 120, 600, 'Too many runs started from this network.');
     const seed = newSeed();
     const rows = await sql(
-      `insert into runs (player_id, player_name, seed, sim_version, ip_hash) values ($1, $2, $3, $4, $5) returning id, started_at`,
+      // the competition is decided by the DATABASE clock at the moment the run starts
+      `insert into runs (player_id, player_name, seed, sim_version, ip_hash, competition_id)
+       values ($1, $2, $3, $4, $5, (select id from competitions where now() >= starts_at and now() < ends_at order by starts_at limit 1))
+       returning id, started_at, competition_id`,
       [player.id, player.name, seed, SIM_VERSION, ip],
     );
-    return send(res, 201, { runId: rows[0].id, seed, simVersion: SIM_VERSION, startedAt: rows[0].started_at });
+    return send(res, 201, { runId: rows[0].id, seed, simVersion: SIM_VERSION, startedAt: rows[0].started_at, competitionId: rows[0].competition_id });
   }
 
   if (action !== 'submit') throw new HttpError(400, 'Unknown action.');
@@ -38,7 +42,7 @@ export default route(['POST'], async (req, res) => {
   const claimed = await sql(
     `update runs set status = 'processing', submitted_at = now()
        where id = $1 and player_id = $2 and status = 'started'
-     returning id, seed, started_at, sim_version`,
+     returning id, seed, started_at, sim_version, competition_id`,
     [body.runId, player.id],
   );
   if (!claimed.length) {
@@ -94,6 +98,14 @@ async function processSubmission(res, run, body, player) {
     ],
   );
 
+  // competition entry (only VERIFIED runs that started inside the window and were submitted in time count)
+  let competition = null;
+  if (run.competition_id) {
+    await recomputeEntry(run.competition_id, player.id);
+    const st = await playerStanding(run.competition_id, player.id);
+    competition = { id: run.competition_id, counted: !!st && st.score === r.score && out.status === 'verified', best: st?.score ?? null, rank: st?.rank ?? null };
+  }
+
   let rank = null;
   if (out.status === 'verified') {
     const rr = await sql(
@@ -111,6 +123,7 @@ async function processSubmission(res, run, body, player) {
     reasons: out.status === 'rejected' ? out.reasons : out.flags.filter((f) => !f.startsWith('reaches the')),
     rank,
     challenge: { target: CHALLENGE.targetScore, qualifies },
+    competition,
   });
 }
 

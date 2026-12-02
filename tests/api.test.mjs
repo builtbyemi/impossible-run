@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RunSim } from '../js/sim/RunSim.js';
-import { createRng } from '../js/sim/determinism.js';
+import { createRng, SIM_VERSION } from '../js/sim/determinism.js';
 import { botDecide } from './bot.js';
 
 const BASE = process.env.BASE || 'http://localhost:5173';
@@ -47,7 +47,7 @@ function playLocally(seed, maxSeconds, jitter = 0.3, preferActions = false) {
   }
   return {
     sim,
-    payload: { simVersion: 1, endReason: sim.crash ? 'crash' : 'quit', inputs: sim.inputs, summary: sim.summary() },
+    payload: { simVersion: SIM_VERSION, endReason: sim.crash ? 'crash' : 'quit', inputs: sim.inputs, summary: sim.summary() },
   };
 }
 
@@ -62,11 +62,11 @@ await test('name validation rejects bad names', async () => {
 });
 
 await test('create player returns a token once; duplicate names refused', async () => {
-  const r = await call('/api/player', { method: 'POST', body: { name: `Tester ${uniq}` } });
+  const r = await call('/api/player', { method: 'POST', body: { whatsapp: '+2348012345678', name: `Tester ${uniq}` } });
   assert.equal(r.status, 201);
   assert.ok(r.data.token && r.data.player.id);
   Object.assign(player, { token: r.data.token, id: r.data.player.id });
-  const dup = await call('/api/player', { method: 'POST', body: { name: `tester_${uniq}` }, ip: `${NET}.0.0.2` });
+  const dup = await call('/api/player', { method: 'POST', body: { whatsapp: '+2348012345678', name: `tester_${uniq}` }, ip: `${NET}.0.0.2` });
   assert.equal(dup.status, 409, 'look-alike name must be refused');
 });
 
@@ -145,14 +145,14 @@ await test('submitting faster than real time is rejected', async () => {
 
 await test('malformed payloads are rejected without crashing', async () => {
   const s = await call('/api/run?action=start', { method: 'POST', token: player.token, body: {} });
-  const r = await call('/api/run?action=submit', { method: 'POST', token: player.token, body: { runId: s.data.runId, simVersion: 1, endReason: 'crash', inputs: [[5, 'X']], summary: { ticks: 10, score: 1, distance: 1, coins: 0 } } });
+  const r = await call('/api/run?action=submit', { method: 'POST', token: player.token, body: { runId: s.data.runId, simVersion: SIM_VERSION, endReason: 'crash', inputs: [[5, 'X']], summary: { ticks: 10, score: 1, distance: 1, coins: 0 } } });
   assert.equal(r.data.status, 'rejected');
   const bad = await call('/api/run?action=submit', { method: 'POST', token: player.token, body: { runId: 'not-a-uuid' } });
   assert.equal(bad.status, 400);
 });
 
 await test("cannot submit another player's run", async () => {
-  const other = await call('/api/player', { method: 'POST', body: { name: `Other ${uniq}` }, ip: `${NET}.0.0.9` });
+  const other = await call('/api/player', { method: 'POST', body: { whatsapp: '+2348012345678', name: `Other ${uniq}` }, ip: `${NET}.0.0.9` });
   const s = await call('/api/run?action=start', { method: 'POST', token: player.token, body: {} });
   const r = await call('/api/run?action=submit', { method: 'POST', token: other.data.token, body: { runId: s.data.runId, ...legit.payload } });
   assert.equal(r.status, 404);
@@ -163,10 +163,11 @@ await test('bot-like perfectly regular timing is flagged, not verified', async (
   // script survives long enough to produce a meaningful sample of reactions
   let s;
   let played;
-  for (let k = 0; k < 15; k++) {
+  for (let k = 0; k < 30; k++) {
     s = await call('/api/run?action=start', { method: 'POST', token: player.token, body: {} });
-    played = playLocally(s.data.seed, 70, 0, true);
-    if (played.sim.seconds > 40) break;
+    played = playLocally(s.data.seed, 90, 0, true);
+    const n = (c) => played.payload.inputs.filter((i) => i[1] === c).length;
+    if (played.sim.seconds > 40 && (n('D') >= 10 || n('U') >= 14)) break;
   }
   const { payload, sim } = played;
   await sleep(sim.seconds * 1000);
@@ -226,7 +227,7 @@ await test('admin login is rate limited', async () => {
 
 await test('player creation is rate limited per network', async () => {
   let last;
-  for (let i = 0; i < 7; i++) last = await call('/api/player', { method: 'POST', body: { name: `Spam${uniq}${i}` }, ip: `${NET}.6.6.6` });
+  for (let i = 0; i < 7; i++) last = await call('/api/player', { method: 'POST', body: { whatsapp: '+2348012345678', name: `Spam${uniq}${i}` }, ip: `${NET}.6.6.6` });
   assert.equal(last.status, 429);
 });
 

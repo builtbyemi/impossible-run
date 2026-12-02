@@ -27,7 +27,8 @@
         <div class="logo">IMPOSSIBLE<span>RUN</span> <small>ADMIN</small></div>
         <nav class="tabs" role="tablist">
           <button class="tab active" data-tab="runs">Runs</button>
-          <button class="tab" data-tab="prize">Prize review</button>
+          <button class="tab" data-tab="competition">Competition</button>
+          <button class="tab" data-tab="prize">High-score review</button>
           <button class="tab" data-tab="players">Players</button>
         </nav>
         <button class="btn ghost small" id="logout">Sign out</button>
@@ -43,8 +44,8 @@
             <option value="verified">Verified</option>
             <option value="flagged">Flagged</option>
             <option value="rejected">Rejected</option>
-            <option value="started">Started (not submitted)</option>
-            <option value="processing">Processing</option>
+            <option value="started">Pending (not submitted)</option>
+            <option value="processing">Pending (processing)</option>
           </select>
           <select id="f-sort">
             <option value="started">Newest first</option>
@@ -58,7 +59,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Player</th><th>Status</th><th class="num">Score</th><th class="num">Distance</th><th class="num">Coins</th><th class="num">Duration</th><th>Submitted</th><th>Flags</th><th>Prize</th></tr>
+              <tr><th>Run ID</th><th>Player</th><th>Status</th><th class="num">Score</th><th class="num">Distance</th><th class="num">Coins</th><th class="num">Duration</th><th>Timestamp</th><th>Flags</th><th>Review</th></tr>
             </thead>
             <tbody id="runs-body"></tbody>
           </table>
@@ -67,13 +68,17 @@
       </section>
 
       <section id="tab-prize" class="panel hidden">
-        <p class="hint">Runs that reached the challenge target. Nothing is paid automatically: open each run, check the replay verification and flags, then approve or deny.</p>
+        <p class="hint">Runs above the 500,000-point review threshold. Open each run, check the replay verification and flags, then approve or reject it.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Player</th><th>Status</th><th class="num">Score</th><th class="num">Distance</th><th>Submitted</th><th>Prize</th></tr></thead>
             <tbody id="prize-body"></tbody>
           </table>
         </div>
+      </section>
+
+      <section id="tab-competition" class="panel hidden">
+        <div id="competition-box"></div>
       </section>
 
       <section id="tab-players" class="panel hidden">
@@ -87,7 +92,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Player</th><th class="num">Best (verified)</th><th class="num">Runs</th><th class="num">Verified</th><th class="num">Flagged</th><th class="num">Rejected</th><th>Joined</th><th></th></tr></thead>
+            <thead><tr><th>Player</th><th>Player ID</th><th>WhatsApp</th><th>Telegram</th><th>Other</th><th class="num">Best (verified)</th><th class="num">Attempts</th><th class="num">Flagged</th><th>Registered</th><th></th></tr></thead>
             <tbody id="players-body"></tbody>
           </table>
         </div>

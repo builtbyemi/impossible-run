@@ -10,7 +10,7 @@
  * Bump SIM_VERSION whenever anything that affects simulation results changes; the server refuses
  * runs from a different simulation version.
  */
-export const SIM_VERSION = 1;
+export const SIM_VERSION = 2; // v2: distance-based difficulty curve
 
 /** Fixed simulation rate. Inputs are applied on tick boundaries. */
 export const TICK_RATE = 120;

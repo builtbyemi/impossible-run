@@ -60,13 +60,23 @@
             <div><label>BEST SCORE</label><b id="menu-best-score">0</b></div>
             <div><label>BEST DISTANCE</label><b id="menu-best-dist">0 m</b></div>
           </div>
-          <div class="challenge">
-            <div class="challenge-top"><span class="challenge-tag">CHALLENGE</span><b id="challenge-prize">₦2,000</b></div>
-            <div class="challenge-text">Reach <b id="challenge-target">500,000</b> points to qualify. Every qualifying run is checked by the organiser before any reward is paid.</div>
-          </div>
+          <!-- Weekly competition (server-scheduled; hidden when nothing is upcoming/active/just ended) -->
+          <button class="comp-card hidden" id="comp-card" type="button">
+            <div class="comp-top">
+              <span class="comp-tag" id="comp-tag">WEEKLY CHALLENGE</span>
+              <span class="comp-timer" id="comp-timer"></span>
+            </div>
+            <div class="comp-name" id="comp-name"></div>
+            <div class="comp-row">
+              <div><label>PRIZE</label><b id="comp-prize"></b></div>
+              <div><label>YOUR BEST</label><b id="comp-best">—</b></div>
+              <div><label>RANK</label><b id="comp-rank">—</b></div>
+            </div>
+            <div class="comp-note" id="comp-note"></div>
+          </button>
           <button class="btn primary" id="btn-play">PLAY</button>
           <div class="btn-row">
-            <button class="btn ghost" id="btn-leaderboard">LEADERBOARD</button>
+            <button class="btn ghost" id="btn-leaderboard">LEADERBOARDS</button>
             <button class="btn ghost" id="btn-settings">SETTINGS</button>
           </div>
           <div class="net-note hidden" id="menu-net-note"></div>
@@ -112,30 +122,71 @@
         </div>
       </div>
 
-      <!-- First-visit name entry -->
+      <!-- Registration / profile (first visit, change name, add contact) -->
       <div id="name-entry" class="screen dim hidden">
-        <form class="menu-panel small" id="name-form" autocomplete="off" novalidate>
+        <form class="menu-panel small scroll" id="name-form" autocomplete="off" novalidate>
           <div class="logo mid">IMPOSSIBLE<span>RUN</span></div>
-          <div class="screen-title small-title" id="name-title">ENTER YOUR NAME</div>
-          <p class="name-help">This is the name shown on the public leaderboard. No account, email or password needed.</p>
-          <input class="text-input" id="name-input" type="text" inputmode="text" maxlength="16" spellcheck="false"
-                 autocapitalize="off" autocomplete="nickname" placeholder="Runner name" aria-label="Display name" />
+          <div class="screen-title small-title" id="name-title">CREATE YOUR RUNNER</div>
+          <p class="name-help" id="name-help">Your username appears on the public leaderboard. Your contact details are private — only the organiser can see them, to reach you if you win.</p>
+          <label class="field" id="field-name"><span>USERNAME</span>
+            <input class="text-input" id="name-input" type="text" inputmode="text" maxlength="16" spellcheck="false"
+                   autocapitalize="off" autocomplete="nickname" placeholder="3–16 characters" aria-label="Username" />
+          </label>
+          <div class="contact-fields" id="contact-fields">
+            <label class="field"><span>WHATSAPP <em>(number or wa.me link)</em></span>
+              <input class="text-input small" id="contact-whatsapp" type="tel" inputmode="tel" maxlength="60" placeholder="+234 801 234 5678" />
+            </label>
+            <label class="field"><span>TELEGRAM <em>(optional if WhatsApp given)</em></span>
+              <input class="text-input small" id="contact-telegram" type="text" maxlength="60" autocapitalize="off" placeholder="@username" />
+            </label>
+            <label class="field"><span>OTHER LINK <em>(optional)</em></span>
+              <input class="text-input small" id="contact-other" type="url" maxlength="200" autocapitalize="off" placeholder="https://instagram.com/you" />
+            </label>
+          </div>
           <div class="field-error" id="name-error" role="alert"></div>
           <button class="btn primary" id="btn-name-save" type="submit">CONTINUE</button>
           <button class="btn ghost hidden" id="btn-name-cancel" type="button">CANCEL</button>
+          <button class="link-btn center" id="btn-show-recover" type="button">Already registered on another device? Restore my account</button>
         </form>
       </div>
 
-      <!-- Leaderboard -->
+      <!-- Recovery code (shown once after registration) and account restore -->
+      <div id="recovery" class="screen dim hidden">
+        <div class="menu-panel small" id="recovery-show">
+          <div class="screen-title small-title">SAVE YOUR RECOVERY CODE</div>
+          <p class="name-help">This code is the only way to get your runner (and your scores) back if you clear your browser or change phone. Screenshot it or write it down. It is shown only once.</p>
+          <div class="recovery-code" id="recovery-code"></div>
+          <button class="btn" id="btn-copy-code" type="button">COPY CODE</button>
+          <button class="btn primary" id="btn-recovery-done" type="button">I'VE SAVED IT</button>
+        </div>
+        <form class="menu-panel small hidden" id="recover-form" autocomplete="off" novalidate>
+          <div class="screen-title small-title">RESTORE ACCOUNT</div>
+          <p class="name-help">Enter your username and the recovery code you saved when you registered. Lost it? Message the organiser from the WhatsApp/Telegram you registered with.</p>
+          <label class="field"><span>USERNAME</span><input class="text-input small" id="recover-name" type="text" maxlength="16" autocapitalize="off" /></label>
+          <label class="field"><span>RECOVERY CODE</span><input class="text-input small" id="recover-code" type="text" maxlength="20" autocapitalize="characters" placeholder="IR-XXXX-XXXX-XXXX" /></label>
+          <div class="field-error" id="recover-error" role="alert"></div>
+          <button class="btn primary" id="btn-recover" type="submit">RESTORE</button>
+          <button class="btn ghost" id="btn-recover-cancel" type="button">BACK</button>
+        </form>
+      </div>
+
+      <!-- Leaderboards -->
       <div id="leaderboard" class="screen dim hidden">
         <div class="menu-panel small wide">
-          <div class="screen-title">LEADERBOARD</div>
-          <div class="lb-sub">Verified runs only · <span id="lb-challenge">reach 500,000 for the ₦2,000 challenge</span></div>
+          <div class="screen-title">LEADERBOARDS</div>
+          <div class="lb-tabs" role="tablist">
+            <button class="lb-tab active" data-view="weekly" type="button">WEEKLY TOP 10</button>
+            <button class="lb-tab" data-view="alltime" type="button">ALL-TIME TOP 10</button>
+            <button class="lb-tab" data-view="me" type="button">MY RECORDS</button>
+            <button class="lb-tab" data-view="history" type="button">HISTORY</button>
+          </div>
+          <div class="lb-sub" id="lb-sub">Verified runs only</div>
           <div class="lb-table-wrap">
-            <table class="lb-table">
+            <table class="lb-table" id="lb-table">
               <thead><tr><th>#</th><th>RUNNER</th><th class="num">SCORE</th><th class="num">DIST</th></tr></thead>
               <tbody id="lb-body"></tbody>
             </table>
+            <div class="lb-records hidden" id="lb-records"></div>
             <div class="lb-state" id="lb-state">Loading…</div>
           </div>
           <button class="btn primary" id="btn-lb-close">CLOSE</button>

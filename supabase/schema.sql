@@ -83,6 +83,63 @@ create table if not exists admin_audit (
   created_at  timestamptz not null default now()
 );
 
+-- ------------------------------------------------------------------ v2: contact details + account recovery
+-- Private: only ever returned to the authenticated admin (and to the player themself).
+alter table players add column if not exists whatsapp      text;
+alter table players add column if not exists telegram      text;
+alter table players add column if not exists other_contact text;
+alter table players add column if not exists recovery_hash text;   -- sha256 of the one-time-shown recovery code
+
+-- ------------------------------------------------------------------ v2: competitions
+-- Schedule is defined here (server side); clients never decide when a competition is open.
+-- State is derived from the database clock:
+--   UPCOMING  now <  starts_at
+--   ACTIVE    starts_at <= now < ends_at
+--   COMPLETED ends_at <= now < ends_at + 24h     (final results visible as "just ended")
+--   ARCHIVED  now >= ends_at + 24h               (kept forever in history, never deleted)
+create table if not exists competitions (
+  id                 uuid primary key default gen_random_uuid(),
+  slug               text not null unique,
+  name               text not null,
+  prize_label        text not null,
+  prize_amount       integer not null,
+  currency           text not null default 'NGN',
+  starts_at          timestamptz not null,
+  ends_at            timestamptz not null,
+  submission_grace   interval not null default interval '5 minutes',  -- runs started before ends_at may still be submitted this long after
+  final_snapshot     jsonb,          -- frozen top 10 written automatically on first access after ends_at
+  finalized_at       timestamptz,
+  winner_player_id   uuid references players(id),
+  winner_run_id      uuid,
+  winner_verified_at timestamptz,    -- admin confirmed the winning run + identity
+  winner_note        text,
+  prize_paid_at      timestamptz,
+  created_at         timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+
+-- First tournament: 3 Dec 2026 00:00 WAT -> 10 Dec 2026 12:00 WAT (WAT = UTC+01:00).
+insert into competitions (slug, name, prize_label, prize_amount, starts_at, ends_at)
+values ('weekly-2026-12-03', 'IMPOSSIBLE RUN ₦5,000 CHALLENGE', '₦5,000', 5000,
+        '2026-12-03 00:00:00+01', '2026-12-10 12:00:00+01')
+on conflict (slug) do nothing;
+
+alter table runs add column if not exists competition_id uuid references competitions(id);
+create index if not exists runs_competition_idx on runs (competition_id, status, score desc);
+
+-- Best verified run per player per competition. One row per player (primary key) = no duplicate entries.
+-- Ranking: score DESC, then achieved_at ASC (whoever reached the score first, by server time), then run_id.
+create table if not exists competition_entries (
+  competition_id uuid not null references competitions(id) on delete cascade,
+  player_id      uuid not null references players(id) on delete cascade,
+  run_id         uuid not null references runs(id) on delete cascade,
+  score          bigint not null,
+  distance       integer not null,
+  achieved_at    timestamptz not null,
+  primary key (competition_id, player_id)
+);
+create index if not exists competition_entries_rank_idx on competition_entries (competition_id, score desc, achieved_at asc);
+
 -- ------------------------------------------------------------------ public leaderboard (verified only)
 -- Best verified run per non-banned player. Flagged / rejected runs never appear here.
 create or replace view leaderboard with (security_invoker = true) as
@@ -103,11 +160,13 @@ alter table players     enable row level security;
 alter table runs        enable row level security;
 alter table rate_events enable row level security;
 alter table admin_audit enable row level security;
+alter table competitions enable row level security;
+alter table competition_entries enable row level security;
 
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
-    execute 'revoke all on table players, runs, rate_events, admin_audit, leaderboard from anon, authenticated';
+    execute 'revoke all on table players, runs, rate_events, admin_audit, leaderboard, competitions, competition_entries from anon, authenticated';
     execute 'revoke all on all sequences in schema public from anon, authenticated';
   end if;
 end $$;

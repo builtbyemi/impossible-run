@@ -1,20 +1,35 @@
 import { LANES, DIFFICULTY, RUN } from '../config.js';
 import { OBSTACLE_TYPES } from './obstacleTypes.js';
-import { dexp } from './determinism.js';
 
 const PLAYER_HALF_W = 0.3;
 const PLAYER_HALF_D = 0.3;
 const JUMPABLES = ['roadblock', 'concrete', 'construction', 'debris'];
 const MAX_COINS = 90;
 
-/** Expected run speed at a given distance (deterministic). */
-export function speedAt(distance) {
-  return RUN.startSpeed + (RUN.maxSpeed - RUN.startSpeed) * (1 - dexp(-distance / RUN.speedRampDistance));
+/** Piecewise-linear lookup in a sorted [[x, y], ...] table (pure arithmetic: deterministic). */
+function curve(points, x) {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    if (x <= x1) {
+      const [x0, y0] = points[i - 1];
+      return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+  }
+  return points[points.length - 1][1];
 }
 
-/** Difficulty 0..1 from distance travelled (deterministic). */
+/** Target run speed at a given distance (m/s). Keeps rising past the table, up to RUN.maxSpeed. */
+export function speedAt(distance) {
+  const pts = RUN.speedCurve;
+  const last = pts[pts.length - 1];
+  if (distance <= last[0]) return curve(pts, distance);
+  return Math.min(RUN.maxSpeed, last[1] + ((distance - last[0]) / 1000) * RUN.speedPerKmAfter);
+}
+
+/** Pattern difficulty 0..1 from distance travelled. */
 export function difficultyAt(distance) {
-  return 1 - dexp(-distance / DIFFICULTY.rampDistance);
+  return Math.min(1, curve(DIFFICULTY.curve, distance));
 }
 
 /**
@@ -41,6 +56,13 @@ const TEMPLATES = [
   { w: 1.0, d: 0.45, cells: ['c', 'c', ''], then: { cells: ['', 'c', 'c'], noShuffle: true } },
   { w: 0.9, d: 0.5, cells: ['o', 'o', 'b'], then: { cells: ['j', 'p', 'j'] } },
   { w: 0.9, d: 0.55, full: 'jump', then: { full: 'beam' } },
+  // 5,000 m+ : consecutive mixed sequences
+  { w: 1.0, d: 0.66, cells: ['c', 'j', 'b'], then: { cells: ['o', 'c', 'c'] } },
+  { w: 0.9, d: 0.72, full: 'pit', then: { full: 'beam' } },
+  { w: 0.9, d: 0.78, cells: ['p', 'o', 'c'], then: { cells: ['c', 'j', 'p'] } },
+  // 10,000 m+ : extreme (still always passable: every row keeps a jump/slide/empty lane)
+  { w: 1.0, d: 0.86, cells: ['b', 'c', ''], then: { cells: ['', 'b', 'c'], noShuffle: true } },
+  { w: 0.9, d: 0.9, full: 'beam', then: { cells: ['p', 'p', 'j'] } },
 ];
 
 /**

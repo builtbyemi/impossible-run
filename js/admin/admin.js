@@ -39,7 +39,15 @@ function el(tag, attrs = {}, ...children) {
   for (const c of children) if (c !== null && c !== undefined) e.append(c instanceof Node ? c : String(c));
   return e;
 }
-const badge = (s) => el('span', { class: `badge ${s}` }, String(s).replace('_', ' '));
+const LABEL = { started: 'pending', processing: 'pending' };
+const badge = (s) => el('span', { class: `badge ${s}` }, String(LABEL[s] || s).replace('_', ' '));
+const remaining = (iso, nowIso) => {
+  let ms = Math.max(0, new Date(iso).getTime() - new Date(nowIso).getTime());
+  const d = Math.floor(ms / 86400000); ms -= d * 86400000;
+  const h = Math.floor(ms / 3600000); ms -= h * 3600000;
+  const m = Math.floor(ms / 60000);
+  return `${d}d ${h}h ${m}m`;
+};
 
 // ------------------------------------------------------------------ auth
 function showLogin() {
@@ -76,11 +84,18 @@ async function loadStats() {
   const s = r.data;
   const box = $('stats');
   box.textContent = '';
+  const c = s.competition;
   const items = [
-    ['Players', s.players], ['Runs', s.runs], ['Verified', s.verified], ['Flagged', s.flagged],
-    ['Rejected', s.rejected], ['Unfinished', s.unfinished], ['Prize reviews', s.prize_pending], ['Top verified', s.top_verified],
+    ['Registered players', fmt(s.players)], ['Total runs', fmt(s.runs)], ['Highest verified', fmt(s.top_verified)],
+    ['Verified runs', fmt(s.verified)], ['Flagged runs', fmt(s.flagged)], ['Rejected runs', fmt(s.rejected)],
+    ['Pending runs', fmt(s.unfinished)],
   ];
-  for (const [k, v] of items) box.append(el('div', { class: 'stat' }, el('label', {}, k), el('b', {}, fmt(v))));
+  if (c) {
+    items.push(['Competition', c.state], ['Competition attempts', fmt(c.attempts)], ['Prize', c.prize]);
+    if (c.state === 'ACTIVE') items.push(['Time remaining', remaining(c.endsAt, c.serverNow)]);
+    if (c.state === 'UPCOMING') items.push(['Starts in', remaining(c.startsAt, c.serverNow)]);
+  } else items.push(['Competition', 'none scheduled']);
+  for (const [k, v] of items) box.append(el('div', { class: 'stat' }, el('label', {}, k), el('b', {}, v)));
 }
 
 // ------------------------------------------------------------------ runs
@@ -96,13 +111,14 @@ async function loadRuns() {
   const body = $('runs-body');
   body.textContent = '';
   if (!r.ok) {
-    body.append(el('tr', {}, el('td', { colspan: 9, class: 'empty' }, r.error)));
+    body.append(el('tr', {}, el('td', { colspan: 10, class: 'empty' }, r.error)));
     return;
   }
-  if (!r.data.rows.length) body.append(el('tr', {}, el('td', { colspan: 9, class: 'empty' }, 'No runs match.')));
+  if (!r.data.rows.length) body.append(el('tr', {}, el('td', { colspan: 10, class: 'empty' }, 'No runs match.')));
   for (const run of r.data.rows) {
     body.append(
       el('tr', { onclick: () => openRun(run.id) },
+        el('td', { title: run.id, class: 'mono' }, run.id.slice(0, 8)),
         el('td', {}, run.player_name),
         el('td', {}, badge(run.status)),
         el('td', { class: 'num' }, fmt(run.score)),
@@ -147,6 +163,111 @@ async function loadPrize() {
   }
 }
 
+// ------------------------------------------------------------------ competition
+async function loadCompetition() {
+  const box = $('competition-box');
+  box.textContent = 'Loading…';
+  const r = await api('competitions');
+  box.textContent = '';
+  if (!r.ok) return box.append(el('p', { class: 'error' }, r.error));
+
+  // schedule the next competition (times entered in WAT, sent with the +01:00 offset)
+  const f = {
+    name: el('input', { placeholder: 'Name, e.g. IMPOSSIBLE RUN ₦5,000 CHALLENGE' }),
+    prize: el('input', { placeholder: 'Prize label, e.g. ₦5,000' }),
+    amount: el('input', { type: 'number', min: '0', placeholder: 'Amount (NGN)' }),
+    starts: el('input', { type: 'datetime-local' }),
+    ends: el('input', { type: 'datetime-local' }),
+  };
+  const msg = el('div', { class: 'error' });
+  box.append(
+    el('div', { class: 'card comp' },
+      el('h3', {}, 'Schedule a new competition (times in WAT, Africa/Lagos)'),
+      el('div', { class: 'filters' }, f.name, f.prize, f.amount),
+      el('div', { class: 'filters' }, el('label', { class: 'check' }, 'Opens ', f.starts), el('label', { class: 'check' }, 'Closes ', f.ends),
+        el('button', {
+          class: 'btn small ok',
+          onclick: async () => {
+            msg.textContent = '';
+            if (!f.starts.value || !f.ends.value) return (msg.textContent = 'Pick both times.');
+            const res = await api('create-competition', {
+              method: 'POST',
+              body: { name: f.name.value, prizeLabel: f.prize.value, prizeAmount: f.amount.value, startsAt: `${f.starts.value}:00+01:00`, endsAt: `${f.ends.value}:00+01:00` },
+            });
+            if (!res.ok) msg.textContent = res.error;
+            else loadCompetition();
+          },
+        }, 'Create')),
+      msg,
+    ),
+  );
+  if (!r.data.competitions.length) return box.append(el('p', { class: 'hint' }, 'No competitions defined.'));
+  for (const c of r.data.competitions) {
+    const card = el('div', { class: 'card comp' });
+    const table = (rows, title) => {
+      const t = el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, '#'), el('th', {}, 'Player'), el('th', { class: 'num' }, 'Score'), el('th', { class: 'num' }, 'Distance'), el('th', {}, 'Reached'))));
+      const tb = el('tbody');
+      if (!rows || !rows.length) tb.append(el('tr', {}, el('td', { colspan: 5, class: 'empty' }, 'No verified entries.')));
+      for (const e of rows || []) tb.append(el('tr', { onclick: () => openRun(e.runId) }, el('td', {}, e.rank), el('td', {}, e.name), el('td', { class: 'num' }, fmt(e.score)), el('td', { class: 'num' }, `${fmt(e.distance)} m`), el('td', {}, when(e.at))));
+      t.append(tb);
+      return el('div', {}, el('h3', {}, title), el('div', { class: 'table-wrap' }, t));
+    };
+    const w = c.winner;
+    const note = el('textarea', { placeholder: 'Winner verification notes (payment reference, how identity was confirmed)…' });
+    note.value = c.winnerNote || '';
+    const act = (label, cls, action, confirmText) =>
+      el('button', {
+        class: `btn small ${cls}`,
+        onclick: async () => {
+          if (confirmText && !confirm(confirmText)) return;
+          const res = await api('winner', { method: 'POST', body: { competitionId: c.id, action, note: note.value } });
+          if (!res.ok) return alert(res.error);
+          loadCompetition();
+          loadStats();
+        },
+      }, label);
+    card.append(
+      el('h2', {}, c.name),
+      el('div', {}, badge(c.state.toLowerCase()), ' ', c.finalized ? badge('final') : ''),
+      el('dl', { class: 'kv' },
+        el('dt', {}, 'Starts'), el('dd', {}, when(c.startsAt)),
+        el('dt', {}, 'Ends'), el('dd', {}, when(c.endsAt)),
+        el('dt', {}, 'Prize'), el('dd', {}, c.prize),
+        el('dt', {}, 'Time remaining'), el('dd', {}, c.state === 'ACTIVE' ? remaining(c.endsAt, c.serverNow) : c.state === 'UPCOMING' ? `starts in ${remaining(c.startsAt, c.serverNow)}` : 'ended'),
+        el('dt', {}, 'Attempts / players'), el('dd', {}, `${fmt(c.attempts)} / ${fmt(c.players)}`),
+      ),
+      table(c.liveTop, c.state === 'ACTIVE' ? 'Current leaderboard (live, verified only)' : 'Official standings (verified only, reflects admin reviews)'),
+    );
+    if (c.finalTop) card.append(table(c.finalTop, `Final leaderboard snapshot (frozen ${when(c.finalizedAt)})`));
+    card.append(
+      el('h3', {}, 'Winner'),
+      w
+        ? el('dl', { class: 'kv' },
+            el('dt', {}, 'Player'), el('dd', {}, `${w.name}${w.banned ? ' (BANNED)' : ''}`),
+            el('dt', {}, 'Player id'), el('dd', {}, w.id),
+            el('dt', {}, 'WhatsApp'), el('dd', {}, w.whatsapp || '—'),
+            el('dt', {}, 'Telegram'), el('dd', {}, w.telegram || '—'),
+            el('dt', {}, 'Other'), el('dd', {}, w.other_contact || '—'),
+            el('dt', {}, 'Winning run'), el('dd', {}, c.winnerRunId || '—'),
+            el('dt', {}, 'Verified by organiser'), el('dd', {}, c.winnerVerifiedAt ? when(c.winnerVerifiedAt) : 'not yet'),
+            el('dt', {}, 'Prize paid'), el('dd', {}, c.prizePaidAt ? when(c.prizePaidAt) : 'not yet'),
+          )
+        : el('p', { class: 'hint' }, 'No winner yet.'),
+      note,
+      el('div', { class: 'actions' },
+        c.winnerRunId ? el('button', { class: 'btn small', onclick: () => openRun(c.winnerRunId) }, 'Inspect winning run') : '',
+        act('Confirm winner (current #1)', 'ok', 'verify', 'Record that you have checked the winning run and the winner\'s identity?'),
+        act('Undo confirmation', '', 'unverify'),
+        act('Mark prize paid', 'ok', 'paid', `Mark ${c.prize} as paid?`),
+        act('Undo paid', '', 'unpaid'),
+        act('Save note', '', 'note'),
+      ),
+      el('p', { class: 'notice' }, 'Payment is never automatic. The winner is the #1 of the official standings at the time you confirm. Reject a run in its detail view if it should not count; standings update immediately.'),
+    );
+    box.append(card);
+  }
+}
+
 // ------------------------------------------------------------------ players
 async function loadPlayers() {
   const params = { sort: $('p-sort').value };
@@ -154,7 +275,7 @@ async function loadPlayers() {
   const r = await api('players', { params });
   const body = $('players-body');
   body.textContent = '';
-  if (!r.ok || !r.data.rows.length) body.append(el('tr', {}, el('td', { colspan: 8, class: 'empty' }, r.ok ? 'No players.' : r.error)));
+  if (!r.ok || !r.data.rows.length) body.append(el('tr', {}, el('td', { colspan: 10, class: 'empty' }, r.ok ? 'No players.' : r.error)));
   for (const p of r.ok ? r.data.rows : []) {
     const banBtn = el('button', {
       class: `btn small ${p.banned ? '' : 'bad'}`,
@@ -165,12 +286,25 @@ async function loadPlayers() {
         loadPlayers();
       },
     }, p.banned ? 'Unban' : 'Ban');
+    const recoverBtn = el('button', {
+      class: 'btn small',
+      onclick: async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Issue a NEW recovery code for ${p.name}? Only do this after confirming their identity through the contact details on file. Their old code stops working.`)) return;
+        const res = await api('reset-recovery', { method: 'POST', body: { playerId: p.id } });
+        if (res.ok) prompt(`New recovery code for ${p.name} (send it privately):`, res.data.recoveryCode);
+        else alert(res.error);
+      },
+    }, 'New code');
     body.append(
       el('tr', { onclick: () => { switchTab('runs'); $('f-q').value = p.name; offset = 0; loadRuns(); } },
         el('td', {}, p.name, p.banned ? ' ' : '', p.banned ? badge('rejected') : ''),
-        el('td', { class: 'num' }, fmt(p.best)), el('td', { class: 'num' }, fmt(p.runs)), el('td', { class: 'num' }, fmt(p.verified)),
-        el('td', { class: 'num' }, fmt(p.flagged)), el('td', { class: 'num' }, fmt(p.rejected)), el('td', {}, when(p.created_at)),
-        el('td', {}, banBtn),
+        el('td', { class: 'mono', title: p.id }, p.id.slice(0, 8)),
+        el('td', {}, p.whatsapp || '—'), el('td', {}, p.telegram || '—'),
+        el('td', { class: 'flags', title: p.other_contact || '' }, p.other_contact || '—'),
+        el('td', { class: 'num' }, fmt(p.best)), el('td', { class: 'num' }, fmt(p.runs)),
+        el('td', { class: 'num' }, fmt(p.flagged)), el('td', {}, when(p.created_at)),
+        el('td', {}, recoverBtn, ' ', banBtn),
       ),
     );
   }
@@ -210,6 +344,7 @@ async function openRun(id) {
       ['Run time (game)', secs(run.sim_seconds)], ['Start → submit (wall)', secs(run.wall_seconds)],
       ['Ended by', run.end_reason ? `${run.end_reason}${run.crash ? ` · ${run.crash.type}` : ''}` : '—'],
       ['Inputs recorded', fmt(run.input_count)], ['Started', when(run.started_at)], ['Submitted', when(run.submitted_at)],
+      ['Run id', run.id], ['Competition', run.competition_name || '— (not in a competition)'],
     ]),
   );
   if (v.reasons?.length) box.append(el('h3', {}, 'Rejection reasons'), el('ul', { class: 'list bad' }, ...v.reasons.map((x) => el('li', {}, x))));
@@ -228,6 +363,7 @@ async function openRun(id) {
     el('h3', {}, 'Player'),
     kv([
       ['Current name', run.current_name], ['Player id', run.player_id], ['Banned', run.banned ? 'yes' : 'no'],
+      ['WhatsApp', run.whatsapp || '—'], ['Telegram', run.telegram || '—'], ['Other contact', run.other_contact || '—'],
       ['Runs / verified', `${fmt(player.runs)} / ${fmt(player.verified)}`], ['Best verified', fmt(player.best)],
       ['Players on same network', fmt(player.playersOnSameNetwork)], ['Joined', when(run.player_created)],
     ]),
@@ -288,7 +424,8 @@ document.addEventListener('keydown', (e) => {
 // ------------------------------------------------------------------ tabs
 function switchTab(name) {
   for (const b of document.querySelectorAll('.tab')) b.classList.toggle('active', b.dataset.tab === name);
-  for (const t of ['runs', 'prize', 'players']) $(`tab-${t}`).classList.toggle('hidden', t !== name);
+  for (const t of ['runs', 'competition', 'prize', 'players']) $(`tab-${t}`).classList.toggle('hidden', t !== name);
+  if (name === 'competition') loadCompetition();
   if (name === 'prize') loadPrize();
   if (name === 'players') loadPlayers();
   if (name === 'runs') loadRuns();
