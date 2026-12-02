@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#05070d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2305070d'/%3E%3Cpath d='M9 24 15 8h4l-6 16zM17 24l6-16h3l-6 16z' fill='%2329f0ff'/%3E%3C/svg%3E" />
+    <title>IMPOSSIBLE RUN</title>
+    <link rel="stylesheet" href="./css/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="Impossible Run game view"></canvas>
+      <div id="flash" class="flash"></div>
+
+      <!-- Loading screen -->
+      <div id="loading" class="overlay">
+        <div class="loading-inner">
+          <div class="logo">IMPOSSIBLE<span>RUN</span></div>
+          <div class="progress"><div class="progress-bar" id="loading-bar"></div></div>
+          <div class="loading-text" id="loading-text">Initialising renderer…</div>
+          <div class="loading-error hidden" id="loading-error"></div>
+        </div>
+      </div>
+
+      <!-- In-game HUD -->
+      <div id="hud" class="hidden">
+        <div class="hud-left">
+          <div class="score-box">
+            <label>SCORE</label>
+            <b id="hud-score">0</b>
+            <span id="hud-mult" class="mult">×1</span>
+          </div>
+          <div class="hud-row">
+            <div class="chip"><label>DIST</label><b id="hud-distance">0</b><small>m</small></div>
+            <div class="chip coin-chip"><i class="coin-ico"></i><b id="hud-coins">0</b></div>
+          </div>
+          <div class="hud-best">BEST <b id="hud-best">0</b></div>
+        </div>
+        <div class="hud-right">
+          <div class="hud-env"><span id="hud-tod">Day</span><i></i><span id="hud-weather">Sunny</span></div>
+        </div>
+        <button id="pause-btn" class="icon-btn" aria-label="Pause"><span></span><span></span></button>
+        <div id="hud-fps" class="hud-fps hidden"></div>
+        <div id="toast" class="toast"></div>
+      </div>
+
+      <!-- Main menu (live 3D scene behind it) -->
+      <div id="menu" class="screen hidden">
+        <div class="menu-panel">
+          <div class="logo big">IMPOSSIBLE<span>RUN</span></div>
+          <div class="tagline">Run the neon city. Don't stop.</div>
+          <div class="best-line">
+            <div><label>BEST SCORE</label><b id="menu-best-score">0</b></div>
+            <div><label>BEST DISTANCE</label><b id="menu-best-dist">0 m</b></div>
+          </div>
+          <button class="btn primary" id="btn-play">PLAY</button>
+          <button class="btn ghost" id="btn-settings">SETTINGS</button>
+          <div class="controls">
+            <div class="ctl desktop-only"><kbd>←</kbd><kbd>→</kbd><span>change lane</span></div>
+            <div class="ctl desktop-only"><kbd>↑</kbd><kbd>Space</kbd><span>jump</span></div>
+            <div class="ctl desktop-only"><kbd>↓</kbd><span>slide</span></div>
+            <div class="ctl desktop-only"><kbd>Esc</kbd><span>pause</span></div>
+            <div class="ctl touch-only"><span>Swipe ← → lanes · ↑ jump · ↓ slide</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause -->
+      <div id="pause-menu" class="screen dim hidden">
+        <div class="menu-panel small">
+          <div class="screen-title">PAUSED</div>
+          <button class="btn primary" id="btn-resume">RESUME</button>
+          <button class="btn" id="btn-restart">RESTART</button>
+          <button class="btn ghost" id="btn-pause-settings">SETTINGS</button>
+          <button class="btn ghost" id="btn-pause-menu">MAIN MENU</button>
+        </div>
+      </div>
+
+      <!-- Game over -->
+      <div id="gameover" class="screen dim hidden">
+        <div class="menu-panel small">
+          <div class="screen-title over">GAME OVER</div>
+          <div class="cause" id="go-cause"></div>
+          <div class="new-best hidden" id="go-newbest">NEW BEST!</div>
+          <div class="results">
+            <div class="res main"><label>SCORE</label><b id="go-score">0</b></div>
+            <div class="res"><label>DISTANCE</label><b id="go-dist">0 m</b></div>
+            <div class="res"><label>COINS</label><b id="go-coins">0</b></div>
+            <div class="res"><label>BEST</label><b id="go-best">0</b></div>
+          </div>
+          <button class="btn primary" id="btn-retry">RETRY</button>
+          <button class="btn ghost" id="btn-go-menu">MAIN MENU</button>
+        </div>
+      </div>
+
+      <!-- Settings -->
+      <div id="settings" class="screen dim hidden">
+        <div class="menu-panel small">
+          <div class="screen-title">SETTINGS</div>
+          <label class="slider">MUSIC <input type="range" id="set-music" min="0" max="100" /></label>
+          <label class="slider">SOUND FX <input type="range" id="set-sfx" min="0" max="100" /></label>
+          <label class="toggle"><input type="checkbox" id="set-mute" /> <span>Mute all audio</span></label>
+          <button class="btn primary" id="btn-settings-close">DONE</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
