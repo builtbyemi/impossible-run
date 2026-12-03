@@ -54,8 +54,14 @@ export class CameraController {
     const px = player.position.x;
     const py = player.controller.y;
 
+    // Speed feel: 0 at the opening pace, 1 near top speed. The camera drops slightly lower and
+    // closer at speed (more ground rushing past) — smoothed, never a jump.
+    const sf = this.mode === 'follow' ? Math.min(1, Math.max(0, (speed - 16) / 24)) : 0;
+    this._speedFeel = (this._speedFeel || 0) + (sf - (this._speedFeel || 0)) * (1 - Math.exp(-dt * 1.5));
+    const f = this._speedFeel;
+
     // Follow framing.
-    this._desiredPos.set(px * this.followX + this.offset.x, this.offset.y + py * 0.35, this.offset.z);
+    this._desiredPos.set(px * this.followX + this.offset.x, this.offset.y + py * 0.35 - 0.28 * f, this.offset.z - 0.45 * f);
     this._desiredTarget.set(px * Math.min(1, this.followX + 0.2), this.lookAhead.y + py * 0.5, this.lookAhead.z);
 
     // Showcase framing: low 3/4 front view slowly orbiting, used before the run starts.
@@ -88,14 +94,15 @@ export class CameraController {
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     const s = this.trauma * this.trauma;
     const n = (f, o) => Math.sin(elapsed * f + o) * 0.6 + Math.sin(elapsed * f * 2.3 + o * 1.7) * 0.4;
-    const shakeX = s * 0.35 * n(31, 1.1);
-    const shakeY = s * 0.3 * n(27, 4.2);
+    // + a very small high-frequency road vibration at high speed (a few millimetres)
+    const shakeX = s * 0.35 * n(31, 1.1) + f * 0.004 * n(47, 2.3);
+    const shakeY = s * 0.3 * n(27, 4.2) + f * 0.007 * n(53, 0.4);
 
     this.camera.position.set(this.position.x + shakeX, this.position.y + bob + shakeY, this.position.z);
     this.camera.lookAt(this.target.x + shakeX * 0.5, this.target.y + shakeY * 0.5, this.target.z);
 
-    // FOV widens slightly with speed.
-    const fov = this.baseFov + (this.mode === 'follow' ? Math.min(8, Math.max(0, speed - 12) * 0.6) : -6);
+    // FOV widens progressively with speed (up to +11°) — the main "it's getting faster" cue.
+    const fov = this.baseFov + (this.mode === 'follow' ? 2 + 9 * f : -6);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 2));
       this.camera.updateProjectionMatrix();

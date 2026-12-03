@@ -1,6 +1,6 @@
 # IMPOSSIBLE RUN
 
-A futuristic 3D endless runner built with Three.js (WebGL2) and Vite using plain ES modules. Dodge parked cars and buses, jump barriers and pits, slide under hanging signs and beams, and collect coins. The run gets faster and denser while the weather and time of day change around you.
+A futuristic 3D endless runner built with Three.js (WebGL2) and Vite using plain ES modules. Dodge oncoming cars and coaches, jump barriers and pits, slide under hanging signs and beams, and collect coins. The run gets faster and denser while the weather and time of day change around you.
 
 ## Run it
 
@@ -76,30 +76,32 @@ In the browser console, `__game.debugSnapshot()` returns the state, score, dista
 
 ### Obstacles
 
-The obstacle system is in `js/world/Obstacles.js`; the models and hitboxes are in `ObstacleModels.js`.
+The obstacle system is in `js/world/Obstacles.js`; the vehicle models are in `VehicleModels.js`, the other models in `ObstacleModels.js`, and the hitboxes in `js/sim/obstacleTypes.js`.
 
 | Move | Obstacles |
 |---|---|
-| Change lane | Parked cars, abandoned buses |
+| Change lane | Oncoming cars and coaches (they drive at you, headlights on) |
 | Jump | Roadblocks, concrete (jersey) barriers, construction barriers, road debris, pits |
 | Slide | Hanging signs (one lane), construction beams (all three lanes) |
 
 ### Patterns
 
-Rows are built from weighted templates. Harder templates unlock as difficulty rises:
+Rows are built from weighted templates (`js/sim/ObstacleField.js`). Harder templates unlock as difficulty rises and, past 15 km, the mix keeps shifting toward the hardest ones:
 
-- a single blocker
-- two blocked lanes with one open
-- a full-width row you must jump or slide
-- pits beside cars
-- mixed rows that need a different move in each lane
-- two-row combos: slide then jump, a forced switch across two lanes, jump then slide
+- early: single blockers, two blocked lanes with one open, full-width jumps/slides, a "weave out of the centre" pair
+- intermediate: mixed rows (a different move per lane), three-row car slaloms, pits beside cars, slide-then-jump
+- advanced: centre gauntlets (run, jump, then break out and slide), jump-slide-jump, pit-then-beam
+- extreme: two-lane coach slaloms, mixed-action staircases, four-row sequences
 
-Every row keeps at least one passable lane. Row spacing is measured in seconds of running, not metres, so reaction time stays fair at any speed.
+Every row keeps at least one passable lane, and rows are never closer than 0.78 s of running (a two-lane switch needs ~0.32 s). Row spacing is measured in seconds, not metres, so reaction time stays fair at any speed. Both rules are tested over 0–40 km.
+
+### Oncoming traffic
+
+Cars and coaches drive toward the runner. Their motion is deterministic and part of the simulation (`vehicleOffset`): every vehicle reaches its "meeting point" exactly when a parked one would have, so the moment you must leave its lane is unchanged — it simply closes in faster and is visible from farther away. A vehicle never drives into the next row of obstacles, and the collision sweep covers the runner's **and** the vehicle's motion each tick. Wheels roll with the vehicle's real ground speed, the body has a little suspension movement, and a horn sounds when one is ~1.2 s away in your lane.
 
 ### Collision
 
-The check compares the runner's sideways position, feet height and hitbox height (shorter while sliding) with each obstacle's hitbox. It covers the whole distance moved in a frame, so obstacles can't be skipped at low frame rates. Hitboxes are slightly forgiving. A pit only takes you if you are on the ground and mostly over the hole.
+The check compares the runner's sideways position, feet height and hitbox height (shorter while sliding) with each obstacle's hitbox. It covers the whole distance moved in a tick (runner + oncoming vehicle), so obstacles can't be skipped at low frame rates or top speed. Hitboxes are slightly forgiving. A pit only takes you if you are on the ground and mostly over the hole.
 
 ### Failure
 
@@ -112,23 +114,35 @@ Crash animations can't be interrupted by the run cycle. The results screen appea
 
 - 1 point per metre × the multiplier. The multiplier goes from ×1 to ×5, rising by one every 500 m.
 - Coins: 25 × multiplier.
-- Near misses beside a car or bus: 10 × multiplier.
+- Near misses beside a car or coach: 10 × multiplier.
 - Best score and best distance are saved in LocalStorage.
 
 ### Difficulty (by distance, not time)
 
-| Distance | Speed | What changes |
-|---|---|---|
-| 0–500 m | 14 → 16.5 m/s | single blockers, time to learn |
-| 500–2,000 m | → 21 m/s | denser rows, two-lane blocks, pits, full-width jumps/slides |
-| 2,000–5,000 m | → 26 m/s | mixed rows, two-row combos, shorter gaps |
-| 5,000–10,000 m | → 31 m/s | consecutive sequences (pit then beam, mixed rows back to back) |
-| 10,000 m+ | → 35 m/s at 20 km, then +0.25 m/s per km up to 40 | extreme combos, minimum gaps |
+Speed, row spacing, sequence gaps and recovery time are smooth curves of distance (no steps). The stages below are only announced on the HUD.
 
-- Every generated row keeps at least one escape lane. This is tested for 200 seeds over 30 km.
-- Collision is swept per 1/120 s tick, so nothing can be skipped at high speed.
-- All of it is tunable in `config.js` (`RUN.speedCurve`, `DIFFICULTY.curve`, `SCORE`).
-- Changing anything that affects gameplay requires bumping `SIM_VERSION` in `js/sim/determinism.js`.
+| Stage | Distance | Speed | Seconds between rows | What changes |
+|---|---|---|---|---|
+| 1 · EARLY | 0–1.5 km | 15 → 19.5 m/s | 1.9 → 1.5 | single blockers and simple pairs, time to learn |
+| 2 · INTERMEDIATE | 1.5–4 km | → 24.5 m/s | → 1.22 | mixed rows, slaloms, two-row combos |
+| 3 · ADVANCED | 4–9 km | → 30.5 m/s | → 1.02 | three-row gauntlets, jump-slide-jump |
+| 4 · EXTREME | 9–15 km | → 35 m/s | → 0.92 | two-lane coach slaloms, staircases |
+| 5–7 · EXTREME II / III, IMPOSSIBLE | 15 km+ | → 40.5 m/s at 30 km, then +0.1 m/s per km up to 44 | → 0.8 at 40 km | hardest templates weighted up, recovery after sequences → 0.05 s |
+
+- Recovery time after a multi-row sequence shrinks from 0.75 s to 0.05 s.
+- Oncoming vehicles drive faster at higher difficulty (32% → 60% of the runner's speed).
+- The camera widens its field of view, sits a little lower and speed streaks appear as the pace rises.
+- Every generated row keeps at least one escape lane (tested for 200 seeds over 30 km); gaps never drop below 0.78 s (tested over 40 km).
+- Collision is swept per 1/120 s tick, so nothing can be skipped at high speed (tested at 44 m/s).
+- All of it is tunable in `config.js` (`RUN.speedCurve`, `DIFFICULTY`, `VEHICLES`, `SCORE`).
+- Changing anything that affects gameplay requires bumping `SIM_VERSION` in `js/sim/determinism.js` (now 3).
+
+### Night visibility
+
+- Street lamps light the road, barriers, walkways and obstacles with real falloff (`js/rendering/lampLighting.js`: the 4 nearest lamps are evaluated in the shader, no extra lights or draw calls).
+- Obstacles get a subtle edge light at night; headlights, warning lamps and signs ignore fog and glow.
+- White road-edge lines, brighter lane dashes and reflective road studs keep all three lanes readable.
+- Fog is capped so even rain at night keeps about half contrast at 100 m.
 
 ### Audio
 

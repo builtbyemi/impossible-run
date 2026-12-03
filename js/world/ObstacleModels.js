@@ -6,7 +6,7 @@ import { OBSTACLE_TYPES } from '../sim/obstacleTypes.js';
  * Procedural, low-poly obstacle models built from merged, vertex-coloured boxes so every obstacle
  * type renders with at most three draw calls (body, emissive lights, optional decal), however many
  * are on screen. Shapes are chosen for instant readability:
- *   tall + long          -> change lane       (cars, abandoned bus)
+ *   oncoming traffic     -> change lane       (cars, coach: see VehicleModels.js)
  *   low + striped        -> jump              (roadblock, jersey barrier, construction barrier, debris)
  *   hanging at head height -> slide           (hanging sign, full-width construction beam)
  *   dark glowing hole    -> jump              (pit)
@@ -41,45 +41,7 @@ const merge = (parts) => {
   return g;
 };
 
-function wheels(halfW, len, r = 0.34) {
-  const out = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) out.push(box(0.3, r * 2, r * 2, sx * halfW, r, sz * len * 0.32, '#16171a'));
-  return out;
-}
-
 export const OBSTACLE_DEFS = {
-  car: {
-    ...OBSTACLE_TYPES.car,
-    tints: ['#c0392b', '#2e86de', '#f1c40f', '#ecf0f1', '#27ae60', '#8e44ad', '#34495e'],
-    body: () => merge([
-      box(1.92, 0.22, 4.1, 0, 0.3, 0, '#2a2c31'),
-      box(1.9, 0.6, 4.3, 0, 0.7, 0, '#ffffff'),
-      box(1.66, 0.52, 2.3, 0, 1.24, 0.25, '#1d232c'),
-      box(1.72, 0.08, 2.1, 0, 1.52, 0.25, '#ffffff'),
-      ...wheels(0.86, 4.3),
-    ]),
-    lights: () => merge([
-      box(0.42, 0.14, 0.04, -0.62, 0.82, 2.16, '#ff2a2a'),
-      box(0.42, 0.14, 0.04, 0.62, 0.82, 2.16, '#ff2a2a'),
-      box(0.36, 0.12, 0.04, -0.62, 0.78, -2.16, '#fff3c4'),
-      box(0.36, 0.12, 0.04, 0.62, 0.78, -2.16, '#fff3c4'),
-    ]),
-  },
-  bus: {
-    ...OBSTACLE_TYPES.bus,
-    tints: ['#9c6b3c', '#6c7a5c', '#5b6c7d', '#8a4b3a'],
-    body: () => merge([
-      box(2.2, 2.3, 7.6, 0, 1.5, 0, '#ffffff'),
-      box(2.24, 0.62, 6.9, 0, 2.0, -0.1, '#15191f'),
-      box(2.0, 0.6, 0.05, 0, 2.0, 3.81, '#15191f'),
-      box(2.22, 0.12, 7.62, 0, 0.7, 0, '#3a3125'),
-      ...wheels(1.0, 7.6, 0.45),
-    ]),
-    lights: () => merge([
-      box(0.3, 0.3, 0.04, -0.85, 0.95, 3.82, '#ff3b2a'),
-      box(0.3, 0.3, 0.04, 0.85, 0.95, 3.82, '#ff9b2a'),
-    ]),
-  },
   roadblock: {
     ...OBSTACLE_TYPES.roadblock,
     tints: ['#ffffff'],

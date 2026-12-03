@@ -36,6 +36,8 @@ export class Api {
         /* non-JSON body */
       }
       if (!res.ok) return { ok: false, status: res.status, data, error: data?.error || `Request failed (${res.status})` };
+      // a 2xx without a JSON body (proxy page, truncated response) is not a usable answer
+      if (data === null) return { ok: false, status: res.status, data, error: 'Unexpected response from the server' };
       return { ok: true, status: res.status, data };
     } catch (e) {
       return { ok: false, status: 0, error: e.name === 'AbortError' ? 'The server took too long to respond.' : 'Network unavailable.' };

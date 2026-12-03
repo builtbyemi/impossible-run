@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LANES, TRACK } from '../config.js';
 import { Treadmill, instanced } from './Treadmill.js';
 import { radialTexture, stripTexture } from '../rendering/textures.js';
+import { withLampLighting, updateLampLighting } from '../rendering/lampLighting.js';
 
 const LENGTH = TRACK.visibleLength + TRACK.behindLength;
 const CENTER_Z = -LENGTH / 2 + TRACK.behindLength;
@@ -87,6 +88,7 @@ export class Track {
           #endif`,
         );
     };
+    withLampLighting(this.deckMaterial, { strength: 3.2 }); // street lamps light the road with real falloff (chains the wet patch)
     const deck = new THREE.Mesh(new THREE.PlaneGeometry(TRACK.width, LENGTH), this.deckMaterial);
     deck.rotation.x = -Math.PI / 2;
     deck.position.set(0, 0, CENTER_Z);
@@ -111,13 +113,34 @@ export class Track {
     const transforms = [];
     for (const z of tm.positions()) for (const x of dividers) transforms.push({ x, y: 0.012, z, rx: -Math.PI / 2 });
     const dashMat = new THREE.MeshStandardMaterial({
-      color: '#cfe9ff', emissive: new THREE.Color('#38e8ff'), emissiveIntensity: 0.4,
+      color: '#e6f4ff', emissive: new THREE.Color('#5cecff'), emissiveIntensity: 0.4,
       roughness: 0.35, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1,
     });
-    this.neonMaterials.push({ mat: dashMat, min: 0.15, max: 2.2 });
-    tm.group.add(instanced(new THREE.PlaneGeometry(0.12, dashLen), dashMat, transforms, {}));
+    this.neonMaterials.push({ mat: dashMat, min: 0.2, max: 2.6 });
+    tm.group.add(instanced(new THREE.PlaneGeometry(0.16, dashLen), dashMat, transforms, {}));
+
+    // Retro-reflective road studs ("cat's eyes") between the dashes: tiny, cheap (one instanced
+    // draw call) and visible from far away at night, so all three lanes read clearly in the dark.
+    const studs = [];
+    for (const z of tm.positions()) for (const x of dividers) studs.push({ x, y: 0.03, z: z - spacing / 2 });
+    this.studMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, fog: true });
+    tm.group.add(instanced(new THREE.BoxGeometry(0.11, 0.035, 0.07), this.studMat, studs, {}));
     this.group.add(tm.group);
     this.treadmills.push(tm);
+
+    // Solid white road-edge lines (lane boundaries), lit by the lamps like real paint.
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: '#f2f4f7', emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.05,
+      roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1,
+    });
+    withLampLighting(edgeMat);
+    this.edgeMat = edgeMat;
+    for (const side of [-1, 1]) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.13, LENGTH), edgeMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(side * (HALF - 0.62), 0.011, CENTER_Z);
+      this.group.add(line);
+    }
 
     // Continuous energy strips near each edge, with a scrolling pulse pattern.
     const pulse = stripTexture();
@@ -147,6 +170,7 @@ export class Track {
       metalness: 0.85,
       roughness: 0.9,
     });
+    withLampLighting(metal);
     if (metal.map) {
       for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) {
         if (!metal[k]) continue;
@@ -197,6 +221,7 @@ export class Track {
       roughness: 1,
     });
     this.walkBaseColor = this.walkMaterial.color.clone();
+    withLampLighting(this.walkMaterial, { strength: 0.55 });
     const curbMat = new THREE.MeshStandardMaterial({ color: '#5b616c', roughness: 0.8 });
     for (const side of [-1, 1]) {
       const w = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, LENGTH), this.walkMaterial);
@@ -341,7 +366,11 @@ export class Track {
     const breathe = 0.92 + 0.08 * Math.sin(env.time * 2.1);
     for (const n of this.neonMaterials) n.mat.emissiveIntensity = (n.min + (n.max - n.min) * env.neon) * breathe;
 
-    this.lampHeadMat.emissiveIntensity = env.lamps * 6;
+    this.lampHeadMat.emissiveIntensity = env.lamps * 9;
+    updateLampLighting(scroll, env.lamps, this.lampSpacing, -6);
+    // studs glow brighter as it gets dark (retro-reflectors catching headlights)
+    this.studMat.color.setScalar(0.7 + 0.9 * env.lamps);
+    this.edgeMat.emissiveIntensity = 0.05 + 0.35 * env.lamps;
     const sp = this.lampSpacing;
     for (const l of this.lampLights) {
       const z0 = l.userData.z0 + (scroll % sp);
@@ -350,7 +379,8 @@ export class Track {
       l.position.z = z;
       l.intensity = env.lamps * 90 * Math.pow(Math.sin(Math.PI * t), 1.5);
     }
-    this.poolMat.opacity = env.lamps * (0.75 + 0.25 * env.wetness);
+    // the analytic lamp lighting now does the real work; the additive pools only add a soft glow
+    this.poolMat.opacity = env.lamps * (0.28 + 0.3 * env.wetness);
     this.streakMat.opacity = env.lamps * env.wetness * 0.55;
 
     // Wet track: darker albedo, much lower roughness, stronger environment reflections.

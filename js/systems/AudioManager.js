@@ -286,6 +286,16 @@ export class AudioManager {
         this._osc('square', 1318.5, 1318.5, 0.07, 0.06, { filter: 6000 });
         this._osc('square', 1975.5, 1975.5, 0.2, 0.06, { delay: 0.06, filter: 6000 });
         break;
+      case 'horn': // car horn: two slightly detuned tones, short double blast
+        for (const d of [0, 0.2]) {
+          this._osc('square', 415, 405, 0.16, 0.05, { delay: d, filter: 1800 });
+          this._osc('square', 523, 515, 0.16, 0.04, { delay: d, filter: 1800 });
+        }
+        break;
+      case 'hornBus': // deeper, longer air horn
+        this._osc('sawtooth', 196, 190, 0.5, 0.06, { filter: 1200 });
+        this._osc('sawtooth', 247, 240, 0.5, 0.05, { filter: 1200 });
+        break;
       case 'nearMiss':
         this._noise(0.35, 0.15, { f0: 600, f1: 2400, q: 1.5 });
         break;

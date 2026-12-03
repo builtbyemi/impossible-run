@@ -9,8 +9,10 @@ export function botDecide(sim, rand = Math.random, jitter = 0, preferActions = f
   const v = Math.max(sim.speed, 5);
   const need = [null, null, null];
   for (const o of sim.field.active) {
-    const a = o.dist - o.def.len / 2 - dist;
-    const back = o.dist + o.def.len / 2 - dist;
+    // oncoming vehicles are judged by their meeting point (what a player reads from closing speed)
+    const at = o.at ?? o.dist;
+    const a = at - o.def.len / 2 - dist;
+    const back = Math.max(at, o.dist) + o.def.len / 2 - dist;
     if (back < -0.5 || a > v * 1.6) continue;
     const lanes = o.def.full || o.lane < 0 ? [0, 1, 2] : [o.lane];
     for (const l of lanes) if (!need[l] || a < need[l].a) need[l] = { kind: o.def.kind, a, back };
@@ -33,7 +35,10 @@ export function botDecide(sim, rand = Math.random, jitter = 0, preferActions = f
   if (best !== c.lane) {
     const step = c.lane + Math.sign(best - c.lane);
     const n = need[step];
-    if (!(n && n.kind === 'dodge' && n.a < 2 && n.back > -0.5)) return best < c.lane ? 'left' : 'right';
+    // never cut across a lane whose vehicle is about to arrive
+    // (or across a jump/slide obstacle so close there is no time to react to it mid-switch)
+    const blocked = n && n.back > -0.5 && (n.kind === 'dodge' ? n.a < Math.max(2, v * 0.45) : n.a < v * 0.3 && n.a > -0.5);
+    if (!blocked) return best < c.lane ? 'left' : 'right';
   }
   const cur = need[Math.round((c.x + 2.4) / 2.4)];
   const j = jitter ? (rand() - 0.5) * jitter * v : 0;

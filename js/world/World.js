@@ -81,7 +81,9 @@ export class World {
     _tmp.copy(GLOOM_GREY).multiplyScalar(0.25 + 0.75 * day);
     a.hemiSky.lerp(_tmp, g * 0.6);
     a.fogColor.lerp(_tmp.copy(GLOOM_GREY).multiplyScalar(0.12 + 0.75 * day), g * 0.75);
-    a.fogDensity = tod.fogDensity * (1 + 2.1 * w.rain + 0.5 * w.wind * (1 - w.rain));
+    // Capped for fairness: even rain at night keeps ~half contrast at 100 m (FogExp2), so hazards
+    // are readable well over two seconds ahead at top speed.
+    a.fogDensity = Math.min(0.0078, tod.fogDensity * (1 + 2.1 * w.rain + 0.5 * w.wind * (1 - w.rain)));
     // Wind lifts dust: warm the haze a little in daylight.
     a.fogColor.lerp(_tmp.set(DUST).multiplyScalar(0.3 + 0.7 * day), w.wind * (1 - w.rain) * 0.35 * day);
     a.overlayHorizon.lerp(a.fogColor, g);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ASSETS } from '../config.js';
+import { ASSETS, DIFFICULTY } from '../config.js';
 import { State, GameState } from './GameState.js';
 import { GameLoop } from './GameLoop.js';
 import { Renderer } from '../rendering/Renderer.js';
@@ -11,13 +11,14 @@ import { Input } from '../systems/Input.js';
 import { Storage } from '../systems/Storage.js';
 import { World } from '../world/World.js';
 import { Obstacles } from '../world/Obstacles.js';
+import { SpeedLines } from '../world/SpeedLines.js';
 import { Player } from '../player/Player.js';
 import { CameraController } from '../camera/CameraController.js';
 import { HUD } from '../ui/HUD.js';
 import { Menus } from '../ui/Menus.js';
 import { LoadingScreen } from '../ui/LoadingScreen.js';
 import { RunSim } from '../sim/RunSim.js';
-import { speedAt } from '../sim/ObstacleField.js';
+import { speedAt, stageAt } from '../sim/ObstacleField.js';
 import { SIM_VERSION, TICK } from '../sim/determinism.js';
 import { Api } from '../net/Api.js';
 
@@ -112,6 +113,7 @@ export class Game {
     this.loading.setProgress(0.92, 'Building world…');
     this.world = new World({ scene: this.scene, renderer: r, quality: this.perf.quality, textures, treeGltfs: [treeA, treeB] });
     this.obstacles = new Obstacles(this.scene, this.perf.quality);
+    this.speedLines = new SpeedLines(this.scene, this.perf.quality.name === 'low' ? 32 : 56);
 
     this.input = new Input(this.canvas);
     this.player = new Player(character);
@@ -427,6 +429,7 @@ export class Game {
       this.sim.field.nextRowDist = this.warp + 80;
       this.sim.speed = speedAt(this.warp);
     }
+    this._stage = stageAt(this.sim.distance);
     this.obstacles.attach(this.sim.field);
     this.player.setController(this.sim.controller);
     this._syncPrev();
@@ -635,7 +638,35 @@ export class Game {
     this.view.x = this.prev.x + (c.x - this.prev.x) * a;
     this.view.y = this.prev.y + (c.y - this.prev.y) * a;
     this.speed = sim.speed;
+    this._announceStage(sim);
+    this._trafficCues(sim);
     if (sim.over) this._crash();
+  }
+
+  /** HUD call-out when the run enters a new difficulty stage (the curves themselves are continuous). */
+  _announceStage(sim) {
+    const s = stageAt(sim.distance);
+    if (s > this._stage) {
+      this._stage = s;
+      this.hud.toast(`STAGE ${s + 1} · ${DIFFICULTY.stages[s].name}`);
+    }
+  }
+
+  /** Audio cue: an oncoming vehicle in the runner's lane sounds its horn ~1.2 s before it arrives. */
+  _trafficCues(sim) {
+    const lane = sim.controller.lane;
+    const v = Math.max(sim.speed, 1);
+    for (const o of sim.field.active) {
+      if (!o.k || o._honked || o.lane !== lane) continue;
+      const t = (o.at - sim.distance) / v;
+      if (t > 0.6 && t < 1.25) {
+        o._honked = true;
+        if (this._simTime - (this._lastHorn || -9) > 1.4) {
+          this._lastHorn = this._simTime;
+          this.audio.sfx(o.type === 'bus' ? 'hornBus' : 'horn');
+        }
+      }
+    }
   }
 
   update(dt, rawDt) {
@@ -669,12 +700,14 @@ export class Game {
     this.player.update(simDt, this.speed, playing ? this.view : null);
 
     const atmos = this.world.update(simDt, this.speed, !paused, this._simTime, this.cameraCtl.camera, this.renderer.renderer, this.player.position, this.renderDistance);
-    this.obstacles.update(this.renderDistance, this._simTime);
+    // after a crash the traffic stops where it was (no car "driving through" the runner)
+    this.obstacles.update(this.renderDistance, this._simTime, this.sim?.over ? this.sim.distance : this.renderDistance);
 
     this.player.setNightFactor(atmos.lamps);
     this.effects.setNightFactor(atmos.lamps);
     this.obstacles.setNight(atmos.lamps);
     this.cameraCtl.update(simDt, this.player, this.speed, this._simTime);
+    this.speedLines.update(simDt, playing ? this.speed : 0, this.cameraCtl.camera, atmos.particleLight);
 
     const sim = this.sim;
     this.audio.setIntensity(sim ? sim.difficulty : 0);

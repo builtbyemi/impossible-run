@@ -18,22 +18,25 @@ export const TRACK = {
 };
 
 export const RUN = {
-  startSpeed: 14, // m/s at the start of a run (before easing up to the curve below)
+  startSpeed: 15, // m/s at the start of a run (before easing up to the curve below)
   /**
-   * Running speed by DISTANCE travelled: [metres, m/s] points, linearly interpolated.
-   * After the last point speed keeps rising by `speedPerKmAfter` up to `maxSpeed`.
-   *   0–500 m manageable · 500–2,000 faster · 2,000–5,000 demanding · 5,000–10,000 advanced · 10,000+ extreme
+   * Running speed by DISTANCE travelled: [metres, m/s] points, linearly interpolated (no steps,
+   * so the speed-up is always gradual). After the last point speed keeps rising by
+   * `speedPerKmAfter` up to `maxSpeed`, so a run never stops getting faster.
+   *   EARLY 0–1.5 km · INTERMEDIATE 1.5–4 km · ADVANCED 4–9 km · EXTREME 9 km+
    */
   speedCurve: [
-    [0, 14],
-    [500, 16.5],
-    [2000, 21],
-    [5000, 26],
-    [10000, 31],
-    [20000, 35],
+    [0, 15],
+    [400, 16.5],
+    [1500, 19.5],
+    [4000, 24.5],
+    [9000, 30.5],
+    [15000, 35],
+    [22000, 38.5],
+    [30000, 40.5],
   ],
-  speedPerKmAfter: 0.25,
-  maxSpeed: 40,
+  speedPerKmAfter: 0.1,
+  maxSpeed: 44,
   laneChangeTime: 0.16, // seconds to move between lanes
   jumpHeight: 1.45,
   jumpDuration: 0.7,
@@ -48,23 +51,74 @@ export const RUN = {
 export const DIFFICULTY = {
   /**
    * Pattern difficulty 0..1 by distance ([metres, d] points, linearly interpolated, capped at 1).
-   * d unlocks harder row templates and shrinks the gap between rows (rowGapStart -> rowGapEnd).
+   * d unlocks harder row templates and weights the pick toward multi-row sequences.
    */
   curve: [
     [0, 0],
-    [500, 0.12],
-    [2000, 0.38],
-    [5000, 0.62],
-    [10000, 0.85],
+    [400, 0.1],
+    [1500, 0.3],
+    [4000, 0.55],
+    [9000, 0.8],
+    [15000, 0.94],
     [20000, 1],
   ],
   firstObstacleDistance: 80, // metres of empty track at the start of a run
   spawnAhead: 240, // obstacles are created this far ahead (well inside the fog/visible range)
-  rowGapStart: 1.85, // seconds between obstacle rows at d = 0
-  rowGapEnd: 0.95, // seconds between rows at d = 1
-  minRowGap: 0.78, // never closer than this (2 lane changes + reaction)
-  comboGap: 0.95, // seconds between the two halves of a combo (slide then jump, etc.)
+  /** Seconds of running between obstacle rows, by distance (randomised ±15%). Keeps shrinking to 40 km. */
+  rowGapCurve: [
+    [0, 1.9],
+    [400, 1.75],
+    [1500, 1.5],
+    [4000, 1.22],
+    [9000, 1.02],
+    [15000, 0.92],
+    [22000, 0.86],
+    [30000, 0.82],
+    [40000, 0.8],
+  ],
+  minRowGap: 0.78, // never closer than this (2 lane changes + reaction), at any speed
+  /** Seconds between the rows of a multi-row sequence (slide then jump, slaloms...). */
+  comboGapCurve: [
+    [0, 1.1],
+    [4000, 1.0],
+    [9000, 0.92],
+    [20000, 0.86],
+  ],
+  minComboGap: 0.82,
+  /** Extra breathing room after a multi-row sequence; shrinks as the run gets longer. */
+  recoveryCurve: [
+    [0, 0.75],
+    [4000, 0.45],
+    [9000, 0.25],
+    [20000, 0.12],
+    [30000, 0.05],
+  ],
   coinChance: 0.6, // chance a gap gets a line of coins
+  /** Named stages (HUD announcements). Purely informational: every value above is continuous. */
+  stages: [
+    { name: 'EARLY', from: 0 },
+    { name: 'INTERMEDIATE', from: 1500 },
+    { name: 'ADVANCED', from: 4000 },
+    { name: 'EXTREME', from: 9000 },
+    { name: 'EXTREME II', from: 15000 },
+    { name: 'EXTREME III', from: 22000 },
+    { name: 'IMPOSSIBLE', from: 30000 },
+  ],
+};
+
+/**
+ * Oncoming traffic. Cars and buses drive TOWARD the runner. Their motion is a pure function of
+ * the runner's distance, designed so every vehicle reaches its "meeting point" exactly when a
+ * parked vehicle would have: reaction time and fairness are unchanged, the vehicle just closes
+ * in faster (it is visible farther away at first). See vehicleOffset() in js/sim/ObstacleField.js.
+ */
+export const VEHICLES = {
+  maxAdvance: 32, // metres a vehicle may start ahead of its meeting point
+  rampLength: 20, // a vehicle with little room drives proportionally slower (no sudden lurch)
+  margin: 4, // never drives into the next row of obstacles
+  carSpeed: [0.32, 0.6], // fraction of the runner's speed at the meeting point, at difficulty 0 / 1
+  busSpeed: [0.2, 0.36],
+  jitter: 0.08,
 };
 
 export const SCORE = {
